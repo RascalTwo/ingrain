@@ -70,6 +70,7 @@
 
   <div id="status" class="sub"></div>
   <div id="gaps" class="sub"></div>
+  <div id="says" class="sub"></div>
 
   <div class="card" id="card">
     <div id="front"></div>
@@ -391,7 +392,17 @@ function micFailed(msg) {
   $("#heard").textContent = msg;
 }
 
-function handleSpeech(said) {
+function handleSpeech(said, settled) {
+  // Addressing the assistant, not the card. Commands end on silence rather than
+  // a commit phrase, because you do not pause mid-command the way you pause
+  // mid-answer — that asymmetry is the whole reason answers need "lock it in".
+  const wake = said.match(WAKE);
+  if (wake) {
+    const utterance = said.slice(wake.index + wake[0].length).trim();
+    $("#heard").textContent = `\u201c${said.trim()}\u201d`;
+    if (settled && utterance) { resetSpeech(); $("#heard").textContent = ""; command(utterance); }
+    return;
+  }
   if (!current) return;
 
   if (!revealed) {
@@ -428,7 +439,8 @@ function build() {
     // A restarted session starts its list over, stranding the old offset.
     if (speechFrom > e.results.length) speechFrom = 0;
     inFlightEnd = e.results.length;
-    handleSpeech([...e.results].slice(speechFrom).map((x) => x[0].transcript).join(" "));
+    const chunk = [...e.results].slice(speechFrom);
+    handleSpeech(chunk.map((x) => x[0].transcript).join(" "), chunk.some((x) => x.isFinal));
   };
   r.onerror = (e) => {
     if (e.error === "no-speech" || e.error === "aborted") return;   // routine; onend restarts
@@ -477,30 +489,133 @@ function toggleMic() {
   listen();
 }
 
-// ─── wiring ──────────────────────────────────────────────────────────────────
-async function loadDeck(source) {
-  deck = typeof source === "string" ? await (await fetch(source)).json() : source;
-  cards = buildCards(deck);
-  let notes = deck.notes;
-  const only = deck.defaultTags;
-  if (only?.length) {
-    const keep = cards.filter((c) => only.some((t) => c.note.tags?.includes(t)));
-    if (keep.length) {
-      cards = keep;
-      notes = notes.filter((n) => only.some((t) => n.tags?.includes(t)));
-    }
+// ─── assistant: Chrome's built-in on-device model ────────────────────────────
+// Gemini Nano via the Prompt API. No key, no server, no page-side download —
+// Chrome supplies the model, so this stays a static shareable page. Absent
+// browser support the app simply has no assistant; nothing else changes.
+const WAKE = /\b(recall|rachel|recon)\b[,\s]*/i;   // homophones the recogniser hands back
+let assistantSession = null;
+
+const says = (msg) => { $("#says").textContent = msg; };
+
+/** Constrain the reply to real intents AND real tags. A small model is reliable
+ *  at picking from a closed vocabulary and unreliable at inventing one, which is
+ *  the same bet the answer matcher makes. */
+const intentSchema = () => ({
+  type: "object",
+  properties: {
+    intent: { type: "string", enum: ["filter", "grade", "reveal", "stats", "unknown"] },
+    tags: { type: "array", items: { type: "string", enum: deckTags() } },
+    mode: { type: "string", enum: ["only", "except"] },
+    rating: { type: "string", enum: ["again", "hard", "good", "easy"] },
+  },
+  required: ["intent"],
+});
+
+async function assistant() {
+  if (assistantSession) return assistantSession;
+  if (!("LanguageModel" in self)) { says("This browser has no built-in model — Chrome 148+ does."); return null; }
+  const state = await LanguageModel.availability();
+  if (state === "unavailable") { says("Chrome's built-in model is unavailable on this device."); return null; }
+  says(state === "downloadable" ? "Fetching Chrome's on-device model, one time…" : "Waking the on-device model…");
+  assistantSession = await LanguageModel.create({
+    monitor: (m) => m.addEventListener("downloadprogress", (e) =>
+      says(`Fetching Chrome's on-device model… ${Math.round((e.loaded ?? 0) * 100)}%`)),
+    initialPrompts: [{
+      role: "system",
+      content: `You route short spoken commands for a flashcard app studying the deck "${deck.name}".`
+        + ` Available tags: ${deckTags().join(", ")}.`
+        + ` Pick the single closest intent. "filter" narrows the deck by tag —`
+        + ` use mode "only" to keep just those tags and "except" to drop them.`
+        + ` "grade" scores the card now showing. "reveal" shows the answer.`
+        + ` "stats" reports progress. Use "unknown" if nothing fits.`,
+    }],
+  });
+  says("");
+  return assistantSession;
+}
+
+async function command(utterance) {
+  const session = await assistant();
+  if (!session) return;
+  says(`\u201c${utterance}\u201d …`);
+  let plan;
+  try {
+    plan = JSON.parse(await session.prompt(utterance, { responseConstraint: intentSchema() }));
+  } catch (e) {
+    says(`Could not read that: ${e.name}`);
+    return;
   }
+  switch (plan.intent) {
+    case "filter": {
+      if (!plan.tags?.length) return says("Which tag did you mean?");
+      filter = { tags: plan.tags, mode: plan.mode ?? "only" };
+      applyFilter();
+      return says(`${plan.mode === "except" ? "Hiding" : "Showing only"} ${plan.tags.join(", ")} — ${cards.length} cards.`);
+    }
+    case "grade":
+      if (!revealed) return says("Nothing to grade yet.");
+      grade(COMMANDS[plan.rating] ?? Rating.Good);
+      return says(`Graded ${plan.rating ?? "good"}.`);
+    case "reveal":
+      if (!revealed) reveal("");
+      return says("");
+    case "stats": {
+      const state = replay();
+      const seen = state.size;
+      return says(`${seen} of ${cards.length} seen, ${introducedToday()} new today.`);
+    }
+    default:
+      return says("Didn't catch a command in that.");
+  }
+}
+
+// ─── deck loading and filtering ──────────────────────────────────────────────
+let allCards = [];               // every card the deck can produce
+let filter = null;               // { tags: [...], mode: "only" | "except" }
+
+/** Every tag in the deck — the vocabulary the assistant is allowed to filter by. */
+const deckTags = () => [...new Set(deck.notes.flatMap((n) => n.tags ?? []))].sort();
+
+function applyFilter() {
+  const t = filter?.tags ?? [];
+  cards = !t.length
+    ? allCards
+    : allCards.filter((c) => {
+        const hit = t.some((tag) => c.note.tags?.includes(tag));
+        return filter.mode === "except" ? !hit : hit;
+      });
+  if (!cards.length) cards = allCards;   // never strand the user with an empty deck
+
   // Notes no template could satisfy still exist — they are just unreviewable.
   // Say so, rather than letting those people silently vanish from the deck.
-  const cardless = notes.filter((n) => !cards.some((c) => c.note.id === n.id));
+  const live = new Set(cards.map((c) => c.note.id));
+  const cardless = deck.notes.filter((n) => !live.has(n.id) && inFilter(n));
   const label = (n) => Object.values(n.fields)[0] ?? n.id;
   $("#gaps").textContent = cardless.length
     ? `${cardless.length} in this deck produce no card — a field some template requires is missing: ${cardless.map(label).join(", ")}`
     : "";
-  loadLog();
+
   drawBuckets();
   const next = pickNext();
   next ? show(next) : done();
+}
+
+function inFilter(note) {
+  const t = filter?.tags ?? [];
+  if (!t.length) return true;
+  const hit = t.some((tag) => note.tags?.includes(tag));
+  return filter.mode === "except" ? !hit : hit;
+}
+
+// ─── wiring ──────────────────────────────────────────────────────────────────
+async function loadDeck(source) {
+  deck = typeof source === "string" ? await (await fetch(source)).json() : source;
+  allCards = buildCards(deck);
+  filter = deck.defaultTags?.length ? { tags: deck.defaultTags, mode: "only" } : null;
+  assistantSession = null;       // a new deck means a new tag vocabulary
+  loadLog();
+  applyFilter();
 }
 
 $("#answer").addEventListener("keydown", (e) => {
