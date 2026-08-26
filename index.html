@@ -95,7 +95,6 @@ import { createEmptyCard, fsrs, generatorParameters, Rating, State } from "https
 
 const $ = (s) => document.querySelector(s);
 const scheduler = fsrs(generatorParameters({ enable_fuzz: true }));
-const NEW_PER_DAY = 15;
 
 // ─── deck ────────────────────────────────────────────────────────────────────
 // No real deck ships with this page — you bring your own JSON. This demo exists
@@ -174,7 +173,6 @@ function pickNext() {
     .sort((a, b) => state.get(a.id).due - state.get(b.id).due);
   if (due.length) return due[0];
 
-  if (introducedToday() >= NEW_PER_DAY) return null;
   const fresh = cards.filter((c) => !state.has(c.id)).sort((a, b) => b.weight - a.weight);
   return fresh[0] ?? null;
 }
@@ -282,7 +280,8 @@ function grade(rating) {
 function done() {
   current = null;
   $("#front").innerHTML = `<div class="prompt">Nothing due 🎉</div>
-    <div class="sub">You've hit today's ${NEW_PER_DAY}-new-card limit or cleared the queue. Come back tomorrow.</div>`;
+    <div class="sub">Every card in this deck is seen and none is due yet. Come back when one is,
+      or widen the deck \u2014 try saying "recall, show everyone".</div>`;
   $("#back").classList.add("hidden");
   $("#answer").classList.add("hidden");
   $("#rating").innerHTML = "";
@@ -296,7 +295,7 @@ function refreshStatus() {
   const due = cards.filter((c) => state.has(c.id) && state.get(c.id).due.getTime() <= now).length;
   const seen = state.size;
   $("#status").textContent =
-    `${cards.length} cards · ${seen} seen · ${due} due now · ${introducedToday()}/${NEW_PER_DAY} new today`;
+    `${cards.length} cards · ${seen} seen · ${due} due now · ${introducedToday()} new today`;
 }
 
 // ─── retention overview ──────────────────────────────────────────────────────
@@ -497,40 +496,65 @@ const WAKE = /\b(recall|rachel|recon)\b[,\s]*/i;   // homophones the recogniser 
 let assistantSession = null;
 
 const says = (msg) => { $("#says").textContent = msg; };
+const nCards = (n) => `${n} card${n === 1 ? "" : "s"}`;
 
-/** Constrain the reply to real intents AND real tags. A small model is reliable
- *  at picking from a closed vocabulary and unreliable at inventing one, which is
- *  the same bet the answer matcher makes. */
+/**
+ * Deliberately narrow: filter and stats only. Grading and revealing already have
+ * deterministic keyword paths, and handing them to the model bought nothing while
+ * costing correctness — with "grade" in the enum, "what is the capital of France"
+ * came back as grade/good, i.e. an off-hand remark silently scoring your card.
+ * Removing the intents it did not need removed the failure mode outright.
+ *
+ * Tags are an enum of the deck's real tags, so the model picks from a closed
+ * vocabulary instead of inventing one — the same bet the answer matcher makes.
+ */
 const intentSchema = () => ({
   type: "object",
   properties: {
-    intent: { type: "string", enum: ["filter", "grade", "reveal", "stats", "unknown"] },
+    intent: { type: "string", enum: ["filter", "stats", "unknown"] },
     tags: { type: "array", items: { type: "string", enum: deckTags() } },
     mode: { type: "string", enum: ["only", "except"] },
-    rating: { type: "string", enum: ["again", "hard", "good", "easy"] },
   },
   required: ["intent"],
 });
+
+// Few-shots earn their place: without the first two the model inverted "skip the
+// alumni" into every-tag-but-alumni, which would have hidden the whole deck and
+// kept exactly what you asked it to drop.
+const SHOTS = [
+  { role: "user", content: "skip the alumni" },
+  { role: "assistant", content: '{"intent":"filter","tags":["alumni"],"mode":"except"}' },
+  { role: "user", content: "only the Iowa folks" },
+  { role: "assistant", content: '{"intent":"filter","tags":["loc:iowa"],"mode":"only"}' },
+  { role: "user", content: "show everyone" },
+  { role: "assistant", content: '{"intent":"filter","tags":[]}' },
+  { role: "user", content: "how many have I done" },
+  { role: "assistant", content: '{"intent":"stats"}' },
+  { role: "user", content: "what year did the Titanic sink" },
+  { role: "assistant", content: '{"intent":"unknown"}' },
+];
 
 async function assistant() {
   if (assistantSession) return assistantSession;
   if (!("LanguageModel" in self)) { says("This browser has no built-in model — Chrome 148+ does."); return null; }
   const state = await LanguageModel.availability();
   if (state === "unavailable") { says("Chrome's built-in model is unavailable on this device."); return null; }
-  says(state === "downloadable" ? "Fetching Chrome's on-device model, one time…" : "Waking the on-device model…");
-  assistantSession = await LanguageModel.create({
-    monitor: (m) => m.addEventListener("downloadprogress", (e) =>
-      says(`Fetching Chrome's on-device model… ${Math.round((e.loaded ?? 0) * 100)}%`)),
-    initialPrompts: [{
-      role: "system",
-      content: `You route short spoken commands for a flashcard app studying the deck "${deck.name}".`
-        + ` Available tags: ${deckTags().join(", ")}.`
-        + ` Pick the single closest intent. "filter" narrows the deck by tag —`
-        + ` use mode "only" to keep just those tags and "except" to drop them.`
-        + ` "grade" scores the card now showing. "reveal" shows the answer.`
-        + ` "stats" reports progress. Use "unknown" if nothing fits.`,
-    }],
-  });
+  says(state === "available" ? "Waking the on-device model…" : "Fetching Chrome's on-device model, one time…");
+  try {
+    assistantSession = await LanguageModel.create({
+      monitor: (m) => m.addEventListener("downloadprogress", (e) =>
+        says(`Fetching Chrome's on-device model… ${Math.round((e.loaded ?? 0) * 100)}%`)),
+      initialPrompts: [
+        { role: "system", content:
+          `You route short spoken commands for a flashcard app studying "${deck.name}".`
+          + ` Available tags: ${deckTags().join(", ")}.`
+          + ` "filter" narrows which cards are studied. List ONLY the tags the user actually named — never the others.`
+          + ` mode "only" keeps cards with those tags; mode "except" hides them. Empty tags clears the filter.`
+          + ` "stats" reports study progress. Use "unknown" for anything else, including general questions.` },
+        ...SHOTS,
+      ],
+    });
+  } catch (e) { says(`Could not start the on-device model: ${e.name}`); return null; }
   says("");
   return assistantSession;
 }
@@ -546,28 +570,19 @@ async function command(utterance) {
     says(`Could not read that: ${e.name}`);
     return;
   }
-  switch (plan.intent) {
-    case "filter": {
-      if (!plan.tags?.length) return says("Which tag did you mean?");
-      filter = { tags: plan.tags, mode: plan.mode ?? "only" };
-      applyFilter();
-      return says(`${plan.mode === "except" ? "Hiding" : "Showing only"} ${plan.tags.join(", ")} — ${cards.length} cards.`);
-    }
-    case "grade":
-      if (!revealed) return says("Nothing to grade yet.");
-      grade(COMMANDS[plan.rating] ?? Rating.Good);
-      return says(`Graded ${plan.rating ?? "good"}.`);
-    case "reveal":
-      if (!revealed) reveal("");
-      return says("");
-    case "stats": {
-      const state = replay();
-      const seen = state.size;
-      return says(`${seen} of ${cards.length} seen, ${introducedToday()} new today.`);
-    }
-    default:
-      return says("Didn't catch a command in that.");
+  if (plan.intent === "stats") {
+    const seen = replay().size;
+    return says(`${seen} of ${nCards(cards.length)} seen, ${introducedToday()} new today.`);
   }
+  if (plan.intent === "filter") {
+    const tags = plan.tags ?? [];
+    filter = tags.length ? { tags, mode: plan.mode ?? "only" } : null;
+    applyFilter();
+    return says(tags.length
+      ? `${plan.mode === "except" ? "Hiding" : "Showing only"} ${tags.join(", ")} — ${nCards(cards.length)}.`
+      : `Studying the whole deck — ${nCards(cards.length)}.`);
+  }
+  says("Didn't catch a command in that.");
 }
 
 // ─── deck loading and filtering ──────────────────────────────────────────────
