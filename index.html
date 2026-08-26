@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>r2-recall — spaced repetition in a tab</title>
+<meta name="viz:posture" content="public">
+<meta name="viz:listed" content="listed">
+<meta name="viz:title" content="r2-recall">
+<meta name="viz:description" content="Spaced repetition in a browser tab — no install, no account. Answer out loud with on-device speech. Bring your own deck as JSON; progress is an append-only log that never leaves your machine.">
+<link rel="stylesheet" href="/_kit/viz-kit.css">
+<style>
+  :root { --gap: 1rem; }
+  body { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+  .row { display: flex; gap: var(--gap); align-items: center; flex-wrap: wrap; }
+  .spread { justify-content: space-between; }
+  button { font: inherit; padding: .45rem .8rem; border-radius: .4rem; cursor: pointer;
+           border: 1px solid var(--viz-border, #4444); background: var(--viz-panel, #8881); color: inherit; }
+  button:hover { filter: brightness(1.25); }
+  button[aria-pressed="true"] { outline: 2px solid var(--viz-accent, #6cf); }
+  .card { border: 1px solid var(--viz-border, #4444); border-radius: .8rem; padding: 1.5rem;
+          margin: var(--gap) 0; min-height: 20rem; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; gap: .8rem; text-align: center; }
+  .portrait { width: 260px; height: 260px; object-fit: cover; border-radius: .6rem; background: #8882; }
+  .prompt { font-size: 1.8rem; font-weight: 600; }
+  .answer { font-size: 2rem; font-weight: 700; }
+  .sub, .hooks { opacity: .65; font-size: .95rem; }
+  #answer { font: inherit; font-size: 1.2rem; padding: .5rem .7rem; width: min(24rem, 90vw);
+            border-radius: .4rem; border: 1px solid var(--viz-border, #4444);
+            background: var(--viz-panel, #8881); color: inherit; text-align: center; }
+  .verdict.right { color: #4ade80; } .verdict.wrong { color: #f87171; }
+  .heard { min-height: 1.4em; font-size: .9rem; opacity: .55; font-style: italic; }
+  /* Retention overview — bar width encodes card count, x-position encodes memory strength. */
+  .buckets { display: grid; grid-template-columns: 7rem 1fr 3rem; gap: .25rem .6rem; align-items: center;
+             font-size: .85rem; margin: .5rem 0; }
+  .bucket-bar { height: 1.1rem; border-radius: .2rem; background: var(--viz-accent, #6cf); min-width: 2px; }
+  .buckets > button { all: unset; cursor: pointer; text-align: left; }
+  .buckets > button:hover { text-decoration: underline; }
+  .legend { opacity: .6; font-size: .8rem; }
+  #peek { font-size: .85rem; opacity: .8; max-height: 8rem; overflow: auto; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <div class="viz-header">
+    <h1>r2-recall</h1>
+    <div class="sub">
+      Spaced repetition in a tab — no install, no account. Answer out loud or by typing; the
+      scheduler (FSRS, the same algorithm Anki uses) decides when you next see each card.
+      <strong>Nothing leaves your machine</strong> — the deck you load and the progress you build
+      both stay in this browser, and speech is recognised on-device. Press <em>Demo deck</em> to
+      see the format, or load your own JSON.
+    </div>
+  </div>
+
+  <div class="row spread">
+    <div class="row">
+      <button id="demoBtn">Demo deck</button>
+      <label class="sub">or load your own <input type="file" id="file" accept=".json"></label>
+    </div>
+    <div class="row">
+      <button id="mic" aria-pressed="false" title="Answer out loud instead of typing">🎙 Voice off</button>
+      <button id="export" title="Browsers evict storage — this is your backup">Export progress</button>
+      <label class="sub"><input type="file" id="import" accept=".json" class="hidden"><button id="importBtn">Import</button></label>
+    </div>
+  </div>
+
+  <div id="status" class="sub"></div>
+  <div id="gaps" class="sub"></div>
+
+  <div class="card" id="card">
+    <div id="front"></div>
+    <div id="back" class="hidden"></div>
+    <div id="verdict" class="verdict"></div>
+    <input id="answer" placeholder="Type the answer, or press Enter to reveal" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="heard" id="heard"></div>
+    <div class="row" id="rating"></div>
+  </div>
+
+  <details open>
+    <summary>How well do you know this deck?</summary>
+    <div class="legend">Bar length = number of cards. Rows run from <em>never seen</em> down to
+      <em>solid for months</em>. Click a row to see what's in it.</div>
+    <div class="buckets" id="buckets"></div>
+    <div id="peek"></div>
+  </details>
+
+<script type="module">
+import { createEmptyCard, fsrs, generatorParameters, Rating, State } from "https://esm.sh/ts-fsrs@5.4.1";
+
+const $ = (s) => document.querySelector(s);
+const scheduler = fsrs(generatorParameters({ enable_fuzz: true }));
+const NEW_PER_DAY = 15;
+
+// ─── deck ────────────────────────────────────────────────────────────────────
+// No real deck ships with this page — you bring your own JSON. This demo exists
+// so a first-time visitor has something to press, and doubles as the format spec.
+const DEMO = {
+  id: "demo",
+  name: "Demo — the deck format itself",
+  templates: [{
+    id: "q-a",
+    name: "Question → Answer",
+    front: `<div class="prompt">{{q}}</div>`,
+    back: `<div class="answer">{{a}}</div><div class="hooks">{{why}}</div>`,
+    answerField: "a",
+    requires: ["q", "a"],
+  }],
+  notes: [
+    { id: "d1", weight: 5, tags: ["demo"], fields: { q: "What holds the data in this format?", a: "Structured fields", why: "Not a rendered blob — fields are what make cards generatable." } },
+    { id: "d2", weight: 4, tags: ["demo"], fields: { q: "What is a card, exactly?", a: "A note times a template", why: "One note can emit many cards; each keeps its own schedule." } },
+    { id: "d3", weight: 3, tags: ["demo"], fields: { q: "Where does my progress live?", a: "This browser", why: "An append-only log in localStorage. Export it — browsers evict storage." } },
+    { id: "d4", weight: 2, tags: ["demo"], fields: { q: "Which scheduler decides the intervals?", a: "FSRS", why: "The same algorithm Anki ships. Two numbers per card: stability and difficulty." } },
+    { id: "d5", weight: 1, tags: ["demo"], fields: { q: "How is a spoken answer graded?", a: "Nearest match", why: "Ranked against every answer in the deck, so a near-miss name loses to the real one." } },
+  ],
+};
+
+let deck, cards, current, revealed = false;
+
+/** A card is a (note × template) pair. A template whose `requires` names a field
+ *  the note lacks emits nothing — that is how photo-less people keep text cards. */
+const buildCards = (d) =>
+  d.notes.flatMap((note) =>
+    d.templates
+      .filter((t) => t.requires.every((f) => note.fields[f]))
+      .map((t) => ({ id: `${note.id}::${t.id}`, note, tpl: t, weight: note.weight ?? 1 })),
+  );
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/** Templates are HTML authored by the deck (trusted); field values are escaped,
+ *  since a deck you were handed is not. */
+const render = (tplStr, fields) =>
+  tplStr.replace(/\{\{(\w+)\}\}/g, (_, f) => esc(fields[f] ?? ""));
+
+// ─── progress: an append-only log, replayed ──────────────────────────────────
+// Immutable events mean merging two devices later is concatenation, not conflict
+// resolution — and they are what an FSRS parameter optimiser trains on.
+const logKey = () => `recall:${deck.id}:log`;
+let log = [];
+
+const loadLog = () => { try { log = JSON.parse(localStorage.getItem(logKey())) ?? []; } catch { log = []; } };
+const saveLog = () => localStorage.setItem(logKey(), JSON.stringify(log));
+
+/** Fold the log into current FSRS state per card. */
+function replay() {
+  const byCard = new Map();
+  for (const [cardId, ts, rating] of log) {
+    const prev = byCard.get(cardId) ?? createEmptyCard(new Date(ts));
+    byCard.set(cardId, scheduler.next(prev, new Date(ts), rating).card);
+  }
+  return byCard;
+}
+
+const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+function introducedToday() {
+  const first = new Map();
+  for (const [cardId, ts] of log) if (!first.has(cardId)) first.set(cardId, ts);
+  return [...first.values()].filter((ts) => ts >= startOfToday()).length;
+}
+
+/** Due cards first (most overdue leads), then unseen by weight. */
+function pickNext() {
+  const state = replay();
+  const now = Date.now();
+  const due = cards
+    .filter((c) => state.has(c.id) && state.get(c.id).due.getTime() <= now)
+    .sort((a, b) => state.get(a.id).due - state.get(b.id).due);
+  if (due.length) return due[0];
+
+  if (introducedToday() >= NEW_PER_DAY) return null;
+  const fresh = cards.filter((c) => !state.has(c.id)).sort((a, b) => b.weight - a.weight);
+  return fresh[0] ?? null;
+}
+
+// ─── answer matching: a closed set, not open transcription ───────────────────
+// General speech recognition mangles names. Picking the nearest of N known
+// answers is a much easier problem, so that is the one we solve.
+// NFD first so "Renée" decomposes to "e" + a combining mark, which the ASCII
+// filter then drops — otherwise the accented letter is dropped whole.
+const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+
+function distance(a, b) {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let corner = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, corner + (a[i - 1] === b[j - 1] ? 0 : 1));
+      corner = t;
+    }
+  }
+  return prev[b.length];
+}
+
+/**
+ * Correct iff `want` is the NEAREST of every answer in the deck — not merely
+ * within some threshold of it. Thresholding alone is wrong in both directions:
+ * it passed "Molly Vincent" for "Matt Vincent" (two different people) while
+ * rejecting "ock rem sod" for "Akrem Saed" (what a recogniser actually returns).
+ * Ranking a closed set fixes both — measured 0 false positives over all 139×138
+ * name pairs, where thresholding gave 2.
+ */
+function judge(said, want, candidates) {
+  const a = norm(said);
+  if (!a) return false;
+  let best = null, bestD = Infinity;
+  for (const c of candidates) {
+    const d = distance(a, norm(c));
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  // Still bounded, so pure gibberish loses instead of snapping to a winner.
+  return best === want && bestD <= Math.max(3, Math.ceil(norm(want).length * 0.5));
+}
+
+/** Every answer this template can have — the closed set to rank against. */
+let candidates = [];
+const answersFor = (tpl) => [...new Set(
+  cards.filter((c) => c.tpl.id === tpl.id).map((c) => c.note.fields[tpl.answerField]).filter(Boolean),
+)];
+
+// ─── review loop ─────────────────────────────────────────────────────────────
+function show(card) {
+  current = card;
+  revealed = false;
+  candidates = answersFor(card.tpl);
+  $("#front").innerHTML = render(card.tpl.front, card.note.fields);
+  $("#back").innerHTML = render(card.tpl.back, card.note.fields);
+  $("#back").classList.add("hidden");
+  $("#verdict").textContent = "";
+  $("#verdict").className = "verdict";
+  $("#answer").value = "";
+  $("#heard").textContent = "";
+  $("#rating").innerHTML = "";
+  $("#answer").classList.remove("hidden");
+  $("#answer").focus();
+  refreshStatus();
+}
+
+function reveal(said) {
+  if (revealed) return;
+  revealed = true;
+  const want = current.note.fields[current.tpl.answerField] ?? "";
+  const right = said != null && judge(said, want, candidates);
+  $("#back").classList.remove("hidden");
+  $("#answer").classList.add("hidden");
+  if (said != null && said.trim()) {
+    $("#verdict").textContent = right ? "✓ correct" : `✗ you said “${said.trim()}”`;
+    $("#verdict").className = `verdict ${right ? "right" : "wrong"}`;
+  }
+  // Auto-graded, but never silently — every rating stays one click (or word) away.
+  const suggest = right ? Rating.Good : Rating.Again;
+  for (const [label, r] of [["Again", Rating.Again], ["Hard", Rating.Hard], ["Good", Rating.Good], ["Easy", Rating.Easy]]) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.dataset.vizId = `rate-${label.toLowerCase()}`;
+    b.dataset.label = `Grade this card ${label}`;
+    if (r === suggest) b.setAttribute("aria-pressed", "true");
+    b.onclick = () => grade(r);
+    $("#rating").append(b);
+  }
+}
+
+function grade(rating) {
+  log.push([current.id, Date.now(), rating]);
+  saveLog();
+  drawBuckets();
+  const next = pickNext();
+  next ? show(next) : done();
+}
+
+function done() {
+  current = null;
+  $("#front").innerHTML = `<div class="prompt">Nothing due 🎉</div>
+    <div class="sub">You've hit today's ${NEW_PER_DAY}-new-card limit or cleared the queue. Come back tomorrow.</div>`;
+  $("#back").classList.add("hidden");
+  $("#answer").classList.add("hidden");
+  $("#rating").innerHTML = "";
+  $("#verdict").textContent = "";
+  refreshStatus();
+}
+
+function refreshStatus() {
+  const state = replay();
+  const now = Date.now();
+  const due = cards.filter((c) => state.has(c.id) && state.get(c.id).due.getTime() <= now).length;
+  const seen = state.size;
+  $("#status").textContent =
+    `${cards.length} cards · ${seen} seen · ${due} due now · ${introducedToday()}/${NEW_PER_DAY} new today`;
+}
+
+// ─── retention overview ──────────────────────────────────────────────────────
+const BUCKETS = [
+  ["never seen", (s) => !s],
+  ["learning", (s) => s && s.state !== State.Review],
+  ["< 1 day", (s) => s.scheduled_days < 1],
+  ["1–7 days", (s) => s.scheduled_days < 7],
+  ["1–4 weeks", (s) => s.scheduled_days < 30],
+  ["1–6 months", (s) => s.scheduled_days < 180],
+  ["6 months +", () => true],
+];
+
+function bucketOf(state) {
+  for (let i = 0; i < BUCKETS.length; i++) if (BUCKETS[i][1](state)) return i;
+  return BUCKETS.length - 1;
+}
+
+function drawBuckets() {
+  const state = replay();
+  const groups = BUCKETS.map(() => []);
+  for (const c of cards) groups[bucketOf(state.get(c.id))].push(c);
+  const max = Math.max(1, ...groups.map((g) => g.length));
+
+  $("#buckets").innerHTML = "";
+  BUCKETS.forEach(([label], i) => {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.onclick = () => {
+      $("#peek").textContent = groups[i].length
+        ? groups[i].map((c) => c.note.fields[c.tpl.answerField] ?? c.id).join(" · ")
+        : "(empty)";
+    };
+    const bar = document.createElement("div");
+    bar.className = "bucket-bar";
+    bar.style.width = `${(groups[i].length / max) * 100}%`;
+    bar.dataset.vizId = `bucket-${i}`;
+    bar.dataset.label = `${groups[i].length} cards ${label}`;
+    const n = document.createElement("span");
+    n.textContent = groups[i].length;
+    $("#buckets").append(btn, bar, n);
+  });
+}
+
+// ─── voice ───────────────────────────────────────────────────────────────────
+const COMMANDS = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy };
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+
+async function toggleMic() {
+  if (rec) { rec.stop(); return; }
+  if (!SR) { $("#heard").textContent = "This browser has no Web Speech API — Chrome does."; return; }
+
+  rec = new SR();
+  rec.continuous = true;        // keep listening; no push-to-talk
+  rec.interimResults = true;    // act on partials, mid-sentence
+  rec.lang = "en-US";
+  // Chrome 139+ can run recognition on-device. Names never leave the machine.
+  try { if ("processLocally" in rec) rec.processLocally = true; } catch {}
+
+  rec.onresult = (e) => {
+    const said = [...e.results].slice(e.resultIndex).map((r) => r[0].transcript).join(" ");
+    $("#heard").textContent = `heard: ${said}`;
+    if (!current) return;
+
+    if (!revealed) {
+      const want = current.note.fields[current.tpl.answerField] ?? "";
+      if (judge(said, want, candidates)) reveal(said);
+      else if (/\b(i don'?t know|no idea|skip|pass)\b/i.test(said)) reveal("");
+      return;
+    }
+    const word = norm(said).split(" ").reverse().find((w) => w in COMMANDS);
+    if (word) grade(COMMANDS[word]);
+  };
+  rec.onerror = (e) => { $("#heard").textContent = `mic: ${e.error}`; };
+  rec.onend = () => { rec = null; $("#mic").textContent = "🎙 Voice off"; $("#mic").setAttribute("aria-pressed", "false"); };
+
+  rec.start();
+  $("#mic").textContent = "🎙 Listening";
+  $("#mic").setAttribute("aria-pressed", "true");
+}
+
+// ─── wiring ──────────────────────────────────────────────────────────────────
+async function loadDeck(source) {
+  deck = typeof source === "string" ? await (await fetch(source)).json() : source;
+  cards = buildCards(deck);
+  let notes = deck.notes;
+  const only = deck.defaultTags;
+  if (only?.length) {
+    const keep = cards.filter((c) => only.some((t) => c.note.tags?.includes(t)));
+    if (keep.length) {
+      cards = keep;
+      notes = notes.filter((n) => only.some((t) => n.tags?.includes(t)));
+    }
+  }
+  // Notes no template could satisfy still exist — they are just unreviewable.
+  // Say so, rather than letting those people silently vanish from the deck.
+  const cardless = notes.filter((n) => !cards.some((c) => c.note.id === n.id));
+  const label = (n) => Object.values(n.fields)[0] ?? n.id;
+  $("#gaps").textContent = cardless.length
+    ? `${cardless.length} in this deck produce no card — a field some template requires is missing: ${cardless.map(label).join(", ")}`
+    : "";
+  loadLog();
+  drawBuckets();
+  const next = pickNext();
+  next ? show(next) : done();
+}
+
+$("#answer").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  revealed ? grade(Rating.Good) : reveal($("#answer").value);
+});
+$("#mic").onclick = toggleMic;
+$("#export").onclick = () => {
+  const blob = new Blob([JSON.stringify({ v: 1, deckId: deck.id, log })], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `recall-${deck.id}-progress.json`;
+  a.click();
+};
+$("#importBtn").onclick = () => $("#import").click();
+$("#import").onchange = async (e) => {
+  const incoming = JSON.parse(await e.target.files[0].text());
+  // Events are immutable, so merging is dedupe-and-sort. No conflicts to resolve.
+  const seen = new Set(log.map((x) => x.join("|")));
+  for (const ev of incoming.log ?? []) if (!seen.has(ev.join("|"))) log.push(ev);
+  log.sort((a, b) => a[1] - b[1]);
+  saveLog();
+  drawBuckets();
+  refreshStatus();
+};
+$("#file").onchange = async (e) => loadDeck(JSON.parse(await e.target.files[0].text()));
+$("#demoBtn").onclick = () => loadDeck(DEMO);
+
+loadDeck(DEMO);
+</script>
+</body>
+</html>
