@@ -369,11 +369,13 @@ let rec = null;
 // you stopped wanting the mic on.
 let micOn = false;
 let startedAt = 0, gotAudio = false, stillborn = 0;
-// Where the current card's speech starts in the running results list; null
-// means rebase on the next event. Continuous recognition accumulates forever,
-// so without this the previous card's words stay in the buffer.
-let speechFrom = null;
-const resetSpeech = () => { speechFrom = null; };
+// Continuous recognition accumulates results for the whole session, so each
+// card reads a window of them. `inFlightEnd` is one past the utterance being
+// spoken right now — resetting to it discards that utterance whole. Rebasing
+// onto its index instead would re-read the words that caused the reset ("lock
+// it in", "good"), which is how they bled into the next card.
+let speechFrom = 0, inFlightEnd = 0;
+const resetSpeech = () => { speechFrom = inFlightEnd; };
 
 function setMic(on) {
   micOn = on;
@@ -423,7 +425,9 @@ function build() {
     if ($("#heard").textContent === DEAF) $("#heard").textContent = "";
   };
   r.onresult = (e) => {
-    if (speechFrom === null) speechFrom = e.resultIndex;
+    // A restarted session starts its list over, stranding the old offset.
+    if (speechFrom > e.results.length) speechFrom = 0;
+    inFlightEnd = e.results.length;
     handleSpeech([...e.results].slice(speechFrom).map((x) => x[0].transcript).join(" "));
   };
   r.onerror = (e) => {
