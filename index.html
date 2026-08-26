@@ -356,17 +356,27 @@ function hint() {
 // ─── voice ───────────────────────────────────────────────────────────────────
 const COMMANDS = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const DEAF = "Mic is open but hearing nothing — check your input device, or just type.";
+
 let rec = null;
-// Tracked separately from `rec`, because the two genuinely differ: Chrome ends a
-// recognition session on its own after a stretch of silence — even with
-// continuous = true — so `rec` dying does not mean you stopped wanting the mic on.
+// Intent, tracked apart from `rec`: Chrome ends a session on its own after a
+// stretch of silence even with continuous = true, so `rec` ending does not mean
+// you stopped wanting the mic on.
 let micOn = false;
+let startedAt = 0, gotAudio = false, stillborn = 0;
 
 function setMic(on) {
   micOn = on;
   $("#mic").textContent = on ? "\u{1F399} Listening — click to stop" : "\u{1F399} Answer by voice";
   $("#mic").setAttribute("aria-pressed", String(on));
   hint();
+}
+
+function micFailed(msg) {
+  setMic(false);
+  try { rec?.abort(); } catch {}
+  rec = null;
+  $("#heard").textContent = msg;
 }
 
 function handleSpeech(said, settled) {
@@ -376,7 +386,7 @@ function handleSpeech(said, settled) {
   if (!revealed) {
     const want = current.note.fields[current.tpl.answerField] ?? "";
     // Interim results stream partials — "ock", "ock rem", "ock rem sod" — so a
-    // RIGHT answer can fire the moment it matches, but a WRONG one waits for
+    // RIGHT answer fires the moment it matches, but a WRONG one waits for
     // isFinal. Judging every partial as wrong would reveal mid-word.
     if (judge(said, want, candidates)) return reveal(said);
     if (/\b(i don'?t know|no idea|dunno|skip|pass)\b/i.test(said)) return reveal("");
@@ -387,36 +397,68 @@ function handleSpeech(said, settled) {
   if (word) grade(COMMANDS[word]);
 }
 
-function listen() {
-  rec = new SR();
-  rec.continuous = true;        // keep listening; no push-to-talk
-  rec.interimResults = true;    // act on partials, mid-sentence
-  rec.lang = "en-US";
-  // Chrome 139+ can recognise on-device. Names never reach a server.
-  try { if ("processLocally" in rec) rec.processLocally = true; } catch {}
+function build() {
+  // One instance, reused across restarts. Building a fresh one per restart is
+  // what let a failure compound into hundreds of thousands of sessions.
+  const r = new SR();
+  r.continuous = true;        // keep listening; no push-to-talk
+  r.interimResults = true;    // act on partials, mid-sentence
+  r.lang = "en-US";
+  // Chrome 139+ can recognise on-device, so audio never reaches a server.
+  try { if ("processLocally" in r) r.processLocally = true; } catch {}
 
-  rec.onresult = (e) => {
+  r.onaudiostart = () => {
+    gotAudio = true;
+    stillborn = 0;
+    if ($("#heard").textContent === DEAF) $("#heard").textContent = "";
+  };
+  r.onresult = (e) => {
     const chunk = [...e.results].slice(e.resultIndex);
-    handleSpeech(chunk.map((r) => r[0].transcript).join(" "), chunk.some((r) => r.isFinal));
+    handleSpeech(chunk.map((x) => x[0].transcript).join(" "), chunk.some((x) => x.isFinal));
   };
-  rec.onerror = (e) => {
-    // Silence and self-restarts are routine; onend puts us back. Anything else
-    // is real, so surface it instead of leaving a dead mic looking alive.
-    if (e.error === "no-speech" || e.error === "aborted") return;
-    setMic(false);
-    rec = null;
-    $("#heard").textContent = e.error === "not-allowed"
+  r.onerror = (e) => {
+    if (e.error === "no-speech" || e.error === "aborted") return;   // routine; onend restarts
+    micFailed(e.error === "not-allowed"
       ? "Microphone blocked — allow it in the address bar, then click again."
-      : `Microphone error: ${e.error}`;
+      : `Microphone error: ${e.error}`);
   };
-  rec.onend = () => { if (micOn) listen(); else rec = null; };
+  r.onend = () => {
+    if (!micOn) return;
+    // A session that dies before the mic ever opened is a failure, not a
+    // silence timeout. Restarting it immediately turns one failure into
+    // thousands per second — a flickering recording indicator and no audio.
+    if (Date.now() - startedAt < 500 && !gotAudio) {
+      if (++stillborn >= 4) {
+        return micFailed("Speech recognition keeps stopping before the mic opens. Type your answer instead.");
+      }
+    }
+    setTimeout(() => { if (micOn) listen(); }, 500);
+  };
+  return r;
+}
 
-  rec.start();
+function listen() {
+  if (!rec) rec = build();
+  startedAt = Date.now();
+  gotAudio = false;
+  // A session can stay open while no audio ever arrives — wrong input device,
+  // muted hardware. Silence then looks identical to "listening, working fine",
+  // which is exactly the failure that made this feel broken.
+  setTimeout(() => { if (micOn && !gotAudio) $("#heard").textContent = DEAF; }, 4000);
+  try { rec.start(); }
+  catch (e) { if (e.name !== "InvalidStateError") micFailed(`Could not start the mic: ${e.name}`); }
 }
 
 function toggleMic() {
-  if (micOn) { setMic(false); rec?.stop(); rec = null; return; }
+  if (micOn) {
+    setMic(false);
+    try { rec?.abort(); } catch {}
+    rec = null;
+    if ($("#heard").textContent === DEAF) $("#heard").textContent = "";
+    return;
+  }
   if (!SR) { $("#heard").textContent = "This browser has no Web Speech API — Chrome does."; return; }
+  stillborn = 0;
   setMic(true);
   listen();
 }
