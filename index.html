@@ -230,6 +230,7 @@ function show(card) {
   current = card;
   revealed = false;
   candidates = answersFor(card.tpl);
+  resetSpeech();
   $("#front").innerHTML = render(card.tpl.front, card.note.fields);
   $("#back").innerHTML = render(card.tpl.back, card.note.fields);
   $("#back").classList.add("hidden");
@@ -346,7 +347,7 @@ function hint() {
   if (!current) return ($("#hint").innerHTML = "");
   $("#hint").innerHTML = !revealed
     ? (listening
-        ? "Listening \u2014 just say the answer. Not sure? Say <kbd>I don't know</kbd>."
+        ? "Say the answer, then <kbd>lock it in</kbd>. Take your time \u2014 pausing does nothing. Stuck? Say <kbd>I don't know</kbd>."
         : "Type it and press <kbd>Enter</kbd>, or press <kbd>Enter</kbd> alone to give up.")
     : (listening
         ? "Now say <kbd>Again</kbd>, <kbd>Hard</kbd>, <kbd>Good</kbd> or <kbd>Easy</kbd>."
@@ -357,6 +358,10 @@ function hint() {
 const COMMANDS = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const DEAF = "Mic is open but hearing nothing — check your input device, or just type.";
+// You commit deliberately. Silence used to commit for you, which punished
+// thinking: pause to remember a name and it graded you as wrong.
+const COMMIT = /\b(lock it in|lock in|submit|that'?s my answer)\b/i;
+const GIVEUP = /\b(i don'?t know|no idea|dunno|skip|pass)\b/i;
 
 let rec = null;
 // Intent, tracked apart from `rec`: Chrome ends a session on its own after a
@@ -364,6 +369,11 @@ let rec = null;
 // you stopped wanting the mic on.
 let micOn = false;
 let startedAt = 0, gotAudio = false, stillborn = 0;
+// Where the current card's speech starts in the running results list; null
+// means rebase on the next event. Continuous recognition accumulates forever,
+// so without this the previous card's words stay in the buffer.
+let speechFrom = null;
+const resetSpeech = () => { speechFrom = null; };
 
 function setMic(on) {
   micOn = on;
@@ -379,22 +389,22 @@ function micFailed(msg) {
   $("#heard").textContent = msg;
 }
 
-function handleSpeech(said, settled) {
-  $("#heard").textContent = said.trim() ? `\u201c${said.trim()}\u201d` : "";
+function handleSpeech(said) {
   if (!current) return;
 
   if (!revealed) {
-    const want = current.note.fields[current.tpl.answerField] ?? "";
-    // Interim results stream partials — "ock", "ock rem", "ock rem sod" — so a
-    // RIGHT answer fires the moment it matches, but a WRONG one waits for
-    // isFinal. Judging every partial as wrong would reveal mid-word.
-    if (judge(said, want, candidates)) return reveal(said);
-    if (/\b(i don'?t know|no idea|dunno|skip|pass)\b/i.test(said)) return reveal("");
-    if (settled) reveal(said);
+    // Everything before the commit phrase is the answer, so you can ramble,
+    // correct yourself, and only then commit. Nothing fires until you do.
+    const hit = said.match(COMMIT);
+    const spoken = hit ? said.slice(0, hit.index) : said;
+    $("#heard").textContent = spoken.trim() ? `\u201c${spoken.trim()}\u201d` : "";
+    if (GIVEUP.test(spoken)) { resetSpeech(); return reveal(""); }
+    if (hit) { resetSpeech(); return reveal(spoken); }
     return;
   }
+  $("#heard").textContent = said.trim() ? `\u201c${said.trim()}\u201d` : "";
   const word = norm(said).split(" ").reverse().find((w) => w in COMMANDS);
-  if (word) grade(COMMANDS[word]);
+  if (word) { resetSpeech(); grade(COMMANDS[word]); }
 }
 
 function build() {
@@ -413,8 +423,8 @@ function build() {
     if ($("#heard").textContent === DEAF) $("#heard").textContent = "";
   };
   r.onresult = (e) => {
-    const chunk = [...e.results].slice(e.resultIndex);
-    handleSpeech(chunk.map((x) => x[0].transcript).join(" "), chunk.some((x) => x.isFinal));
+    if (speechFrom === null) speechFrom = e.resultIndex;
+    handleSpeech([...e.results].slice(speechFrom).map((x) => x[0].transcript).join(" "));
   };
   r.onerror = (e) => {
     if (e.error === "no-speech" || e.error === "aborted") return;   // routine; onend restarts
