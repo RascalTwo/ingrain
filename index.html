@@ -40,6 +40,7 @@
   .buckets > button { all: unset; cursor: pointer; text-align: left; }
   .buckets > button:hover { text-decoration: underline; }
   .legend { opacity: .6; font-size: .8rem; }
+  .dim { opacity: .55; }
   #peek { font-size: .85rem; opacity: .8; max-height: 8rem; overflow: auto; }
   .hidden { display: none; }
 </style>
@@ -63,6 +64,8 @@
     </div>
     <div class="row">
       <button id="mic" aria-pressed="false" title="Answer out loud instead of typing. Chrome will ask for the microphone once.">🎙 Answer by voice</button>
+      <button id="mylink" title="Your history lives behind this link. Personal — don't paste it in a channel.">Copy my sync link</button>
+      <button id="applink" title="The app with no history attached — safe to share">Copy app link</button>
       <button id="export" title="Browsers evict storage — this is your backup">Export progress</button>
       <label class="sub"><input type="file" id="import" accept=".json" class="hidden"><button id="importBtn">Import</button></label>
     </div>
@@ -71,6 +74,8 @@
   <div id="status" class="sub"></div>
   <div id="gaps" class="sub"></div>
   <div id="says" class="sub"></div>
+  <div id="sync" class="sub"></div>
+  <div id="recents" class="sub"></div>
 
   <div class="card" id="card">
     <div id="front"></div>
@@ -272,6 +277,7 @@ function reveal(said) {
 function grade(rating) {
   log.push([current.id, Date.now(), rating]);
   saveLog();
+  syncSoon();
   drawBuckets();
   const next = pickNext();
   next ? show(next) : done();
@@ -488,6 +494,102 @@ function toggleMic() {
   listen();
 }
 
+// ─── sync: your history follows the code, not the device ─────────────────────
+// A bearer capability, exactly like a private-tldraw room id: whoever holds the
+// code is you. No account, no email, no password to lose. It lives in the URL
+// FRAGMENT so it never reaches a server log or a Referer header — the endpoint
+// gets it in a POST body instead.
+//
+// Decks deliberately do NOT sync. A deck is other people's names and faces;
+// guarding that with a shared link is not good enough, and doing it properly
+// would need the identity provider this whole design avoids. Load the file once
+// per device; your history is already there when you do.
+const SYNC_URL = "https://hgvsjhchqskii5lqrhfp64hqom0dqhwb.lambda-url.us-east-1.on.aws/";
+
+function syncCode() {
+  const fromHash = new URLSearchParams(location.hash.slice(1)).get("s");
+  if (fromHash && /^[0-9a-f]{32}$/.test(fromHash)) {
+    localStorage.setItem("recall:code", fromHash);
+    return fromHash;
+  }
+  let code = localStorage.getItem("recall:code");
+  if (!code) {
+    code = [...crypto.getRandomValues(new Uint8Array(16))]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("recall:code", code);
+  }
+  // Put it back in the bar so bookmarking the page bookmarks the identity.
+  if (!fromHash) history.replaceState(null, "", `#s=${code}`);
+  return code;
+}
+
+const syncSays = (m) => { $("#sync").textContent = m; };
+let syncTimer = null;
+
+/**
+ * Push what is new, take back the union. Re-pushing is safe — the server keys an
+ * event by its own content — so the high-water mark can be sloppy without ever
+ * losing a review.
+ */
+async function syncNow() {
+  if (!deck) return;
+  const mark = Number(localStorage.getItem(`recall:${deck.id}:synced`) ?? 0);
+  const fresh = log.filter((e) => e[1] > mark);
+  syncSays("syncing…");
+  try {
+    const res = await fetch(SYNC_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: syncCode(), deckId: deck.id, events: fresh }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { events = [] } = await res.json();
+
+    const seen = new Set(log.map((e) => e.join("|")));
+    let added = 0;
+    for (const e of events) if (!seen.has(e.join("|"))) { log.push(e); added++; }
+    if (added) { log.sort((a, b) => a[1] - b[1]); saveLog(); applyFilter(); }
+    localStorage.setItem(`recall:${deck.id}:synced`, String(log.reduce((m, e) => Math.max(m, e[1]), 0)));
+    syncSays(added ? `synced — pulled ${added} review${added === 1 ? "" : "s"} from another device` : "synced");
+  } catch (e) {
+    // Never fatal. The log on this device is the source of truth; the server is
+    // a convenience, and losing it must not cost you a study session.
+    syncSays(`offline — reviews are saved here and will sync later (${e.message})`);
+    // "Later" has to mean something. Without a retry, a session that goes offline
+    // and comes back pushes nothing until you happen to grade again or reload —
+    // and if the browser evicts storage first (Safari does, after 7 days) those
+    // reviews are gone with it.
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncNow, 30000);
+  }
+}
+
+/** Grading fires this; a burst of cards should cost one request, not twenty. */
+function syncSoon() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, 4000);
+}
+
+// ─── recents: what you have studied, and which file it came from ─────────────
+// A page cannot reopen a file it was handed, so this is a reminder, not a link:
+// it tells you which file to pick again on a machine that has your history but
+// not your deck.
+function remember(fileName) {
+  const key = "recall:recents";
+  const list = JSON.parse(localStorage.getItem(key) ?? "[]").filter((r) => r.id !== deck.id);
+  list.unshift({ id: deck.id, name: deck.name, file: fileName ?? null, at: Date.now() });
+  localStorage.setItem(key, JSON.stringify(list.slice(0, 12)));
+  drawRecents();
+}
+
+function drawRecents() {
+  const list = JSON.parse(localStorage.getItem("recall:recents") ?? "[]");
+  $("#recents").innerHTML = list.length
+    ? "Studied before: " + list.map((r) =>
+        `${esc(r.name)}${r.file ? ` <span class="dim">(${esc(r.file)})</span>` : ""}`).join(" · ")
+    : "";
+}
+
 // ─── assistant: Chrome's built-in on-device model ────────────────────────────
 // Gemini Nano via the Prompt API. No key, no server, no page-side download —
 // Chrome supplies the model, so this stays a static shareable page. Absent
@@ -631,6 +733,8 @@ async function loadDeck(source) {
   assistantSession = null;       // a new deck means a new tag vocabulary
   loadLog();
   applyFilter();
+  remember(typeof source === "string" ? null : source.__file);
+  syncNow();
 }
 
 $("#answer").addEventListener("keydown", (e) => {
@@ -645,6 +749,13 @@ $("#export").onclick = () => {
   a.download = `recall-${deck.id}-progress.json`;
   a.click();
 };
+addEventListener("online", syncNow);
+addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); });
+
+$("#mylink").onclick = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}#s=${syncCode()}`)
+  .then(() => syncSays("copied — this link carries your history, so keep it to yourself"));
+$("#applink").onclick = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}`)
+  .then(() => syncSays("copied the plain app link — no history attached"));
 $("#importBtn").onclick = () => $("#import").click();
 $("#import").onchange = async (e) => {
   const incoming = JSON.parse(await e.target.files[0].text());
@@ -656,7 +767,12 @@ $("#import").onchange = async (e) => {
   drawBuckets();
   refreshStatus();
 };
-$("#file").onchange = async (e) => loadDeck(JSON.parse(await e.target.files[0].text()));
+$("#file").onchange = async (e) => {
+  const f = e.target.files[0];
+  const parsed = JSON.parse(await f.text());
+  parsed.__file = f.name;          // for the recents hint only; never persisted to the deck
+  loadDeck(parsed);
+};
 $("#demoBtn").onclick = () => loadDeck(DEMO);
 
 loadDeck(DEMO);
