@@ -29,7 +29,10 @@
             border-radius: .4rem; border: 1px solid var(--viz-border, #4444);
             background: var(--viz-panel, #8881); color: inherit; text-align: center; }
   .verdict.right { color: #4ade80; } .verdict.wrong { color: #f87171; }
-  .heard { min-height: 1.4em; font-size: .9rem; opacity: .55; font-style: italic; }
+  .heard { min-height: 1.4em; font-size: 1rem; opacity: .75; font-style: italic; }
+  .hint { min-height: 1.2em; font-size: .85rem; opacity: .6; }
+  .hint kbd { font: inherit; border: 1px solid var(--viz-border, #4446); border-radius: .25rem;
+              padding: 0 .3rem; opacity: .9; }
   /* Retention overview — bar width encodes card count, x-position encodes memory strength. */
   .buckets { display: grid; grid-template-columns: 7rem 1fr 3rem; gap: .25rem .6rem; align-items: center;
              font-size: .85rem; margin: .5rem 0; }
@@ -59,7 +62,7 @@
       <label class="sub">or load your own <input type="file" id="file" accept=".json"></label>
     </div>
     <div class="row">
-      <button id="mic" aria-pressed="false" title="Answer out loud instead of typing">🎙 Voice off</button>
+      <button id="mic" aria-pressed="false" title="Answer out loud instead of typing. Chrome will ask for the microphone once.">🎙 Answer by voice</button>
       <button id="export" title="Browsers evict storage — this is your backup">Export progress</button>
       <label class="sub"><input type="file" id="import" accept=".json" class="hidden"><button id="importBtn">Import</button></label>
     </div>
@@ -73,6 +76,7 @@
     <div id="back" class="hidden"></div>
     <div id="verdict" class="verdict"></div>
     <input id="answer" placeholder="Type the answer, or press Enter to reveal" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="hint" id="hint"></div>
     <div class="heard" id="heard"></div>
     <div class="row" id="rating"></div>
   </div>
@@ -236,6 +240,7 @@ function show(card) {
   $("#rating").innerHTML = "";
   $("#answer").classList.remove("hidden");
   $("#answer").focus();
+  hint();
   refreshStatus();
 }
 
@@ -261,6 +266,7 @@ function reveal(said) {
     b.onclick = () => grade(r);
     $("#rating").append(b);
   }
+  hint();
 }
 
 function grade(rating) {
@@ -333,42 +339,86 @@ function drawBuckets() {
   });
 }
 
+/** Says what to do right now — the answer differs by mode and by whether the
+ *  card is face-up, and guessing wrong is exactly what made this confusing. */
+function hint() {
+  const listening = micOn;   // intent, not the recognition object — it restarts constantly
+  if (!current) return ($("#hint").innerHTML = "");
+  $("#hint").innerHTML = !revealed
+    ? (listening
+        ? "Listening \u2014 just say the answer. Not sure? Say <kbd>I don't know</kbd>."
+        : "Type it and press <kbd>Enter</kbd>, or press <kbd>Enter</kbd> alone to give up.")
+    : (listening
+        ? "Now say <kbd>Again</kbd>, <kbd>Hard</kbd>, <kbd>Good</kbd> or <kbd>Easy</kbd>."
+        : "How hard was that? Pick one \u2014 the highlighted button is the suggestion.");
+}
+
 // ─── voice ───────────────────────────────────────────────────────────────────
 const COMMANDS = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy };
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
+// Tracked separately from `rec`, because the two genuinely differ: Chrome ends a
+// recognition session on its own after a stretch of silence — even with
+// continuous = true — so `rec` dying does not mean you stopped wanting the mic on.
+let micOn = false;
 
-async function toggleMic() {
-  if (rec) { rec.stop(); return; }
-  if (!SR) { $("#heard").textContent = "This browser has no Web Speech API — Chrome does."; return; }
+function setMic(on) {
+  micOn = on;
+  $("#mic").textContent = on ? "\u{1F399} Listening — click to stop" : "\u{1F399} Answer by voice";
+  $("#mic").setAttribute("aria-pressed", String(on));
+  hint();
+}
 
+function handleSpeech(said, settled) {
+  $("#heard").textContent = said.trim() ? `\u201c${said.trim()}\u201d` : "";
+  if (!current) return;
+
+  if (!revealed) {
+    const want = current.note.fields[current.tpl.answerField] ?? "";
+    // Interim results stream partials — "ock", "ock rem", "ock rem sod" — so a
+    // RIGHT answer can fire the moment it matches, but a WRONG one waits for
+    // isFinal. Judging every partial as wrong would reveal mid-word.
+    if (judge(said, want, candidates)) return reveal(said);
+    if (/\b(i don'?t know|no idea|dunno|skip|pass)\b/i.test(said)) return reveal("");
+    if (settled) reveal(said);
+    return;
+  }
+  const word = norm(said).split(" ").reverse().find((w) => w in COMMANDS);
+  if (word) grade(COMMANDS[word]);
+}
+
+function listen() {
   rec = new SR();
   rec.continuous = true;        // keep listening; no push-to-talk
   rec.interimResults = true;    // act on partials, mid-sentence
   rec.lang = "en-US";
-  // Chrome 139+ can run recognition on-device. Names never leave the machine.
+  // Chrome 139+ can recognise on-device. Names never reach a server.
   try { if ("processLocally" in rec) rec.processLocally = true; } catch {}
 
   rec.onresult = (e) => {
-    const said = [...e.results].slice(e.resultIndex).map((r) => r[0].transcript).join(" ");
-    $("#heard").textContent = `heard: ${said}`;
-    if (!current) return;
-
-    if (!revealed) {
-      const want = current.note.fields[current.tpl.answerField] ?? "";
-      if (judge(said, want, candidates)) reveal(said);
-      else if (/\b(i don'?t know|no idea|skip|pass)\b/i.test(said)) reveal("");
-      return;
-    }
-    const word = norm(said).split(" ").reverse().find((w) => w in COMMANDS);
-    if (word) grade(COMMANDS[word]);
+    const chunk = [...e.results].slice(e.resultIndex);
+    handleSpeech(chunk.map((r) => r[0].transcript).join(" "), chunk.some((r) => r.isFinal));
   };
-  rec.onerror = (e) => { $("#heard").textContent = `mic: ${e.error}`; };
-  rec.onend = () => { rec = null; $("#mic").textContent = "🎙 Voice off"; $("#mic").setAttribute("aria-pressed", "false"); };
+  rec.onerror = (e) => {
+    // Silence and self-restarts are routine; onend puts us back. Anything else
+    // is real, so surface it instead of leaving a dead mic looking alive.
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    setMic(false);
+    rec = null;
+    $("#heard").textContent = e.error === "not-allowed"
+      ? "Microphone blocked — allow it in the address bar, then click again."
+      : `Microphone error: ${e.error}`;
+  };
+  rec.onend = () => { if (micOn) listen(); else rec = null; };
 
   rec.start();
-  $("#mic").textContent = "🎙 Listening";
-  $("#mic").setAttribute("aria-pressed", "true");
+}
+
+function toggleMic() {
+  if (micOn) { setMic(false); rec?.stop(); rec = null; return; }
+  if (!SR) { $("#heard").textContent = "This browser has no Web Speech API — Chrome does."; return; }
+  setMic(true);
+  listen();
 }
 
 // ─── wiring ──────────────────────────────────────────────────────────────────
