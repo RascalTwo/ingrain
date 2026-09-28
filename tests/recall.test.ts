@@ -566,7 +566,10 @@ describe("answering by voice", () => {
     await micOn(page);
 
     // WHEN its session ends four times in a row before any audio (all within the half second the page allows a session to open in)
-    await page.evaluate(() => { for (let i = 0; i < 4; i++) (window as any).__sr.onend(); });
+    await page.evaluate(() => {
+      Date.now = () => 0;   // pin the clock: a loaded machine must not make "within half a second" untrue
+      for (let i = 0; i < 4; i++) (window as any).__sr.onend();
+    });
 
     // THEN the page stops restarting it and says to type instead
     expect(await heard(page)).toBe("Speech recognition keeps stopping before the mic opens. Type your answer instead.");
