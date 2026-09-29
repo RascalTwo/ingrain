@@ -454,7 +454,7 @@ function syncCode() {
     localStorage.setItem("recall:code", code);
   }
   // Put it back in the bar so bookmarking the page bookmarks the identity.
-  if (!fromHash) history.replaceState(null, "", `#s=${code}`);
+  history.replaceState(null, "", `#s=${code}`);
   return code;
 }
 
@@ -468,23 +468,31 @@ let syncTimer: ReturnType<typeof setTimeout> | undefined;
  */
 async function syncNow() {
   if (!deck) return;
-  const mark = Number(localStorage.getItem(`recall:${deck.id}:synced`) ?? 0);
+  const asked = deck;
+  const mark = Number(localStorage.getItem(`recall:${asked.id}:synced`) ?? 0);
   const fresh = log.filter((e) => e[1] > mark);
   syncSays("syncing…");
   try {
     const res = await fetch(SYNC_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: syncCode(), deckId: deck.id, events: fresh }),
+      body: JSON.stringify({ code: syncCode(), deckId: asked.id, events: fresh }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { events = [] }: { events?: LogEvent[] } = await res.json();
 
-    const seen = new Set(log.map((e) => e.join("|")));
+    // The learner may have switched decks while this was in flight: file the answer under the deck it was asked for.
+    const current = asked.id === deck.id;
+    const mine: LogEvent[] = current ? log : JSON.parse(localStorage.getItem(`recall:${asked.id}:log`) ?? "[]");
+    const seen = new Set(mine.map((e) => e.join("|")));
     let added = 0;
-    for (const e of events) if (!seen.has(e.join("|"))) { log.push(e); added++; }
-    if (added) { log.sort((a, b) => a[1] - b[1]); saveLog(); applyFilter(); }
-    localStorage.setItem(`recall:${deck.id}:synced`, String(log.reduce((m, e) => Math.max(m, e[1]), 0)));
+    for (const e of events) if (!seen.has(e.join("|"))) { mine.push(e); added++; }
+    if (added) {
+      mine.sort((a, b) => a[1] - b[1]);
+      localStorage.setItem(`recall:${asked.id}:log`, JSON.stringify(mine));
+      if (current) applyFilter();
+    }
+    localStorage.setItem(`recall:${asked.id}:synced`, String(mine.reduce((m, e) => Math.max(m, e[1]), 0)));
     syncSays(added ? `synced — pulled ${added} review${added === 1 ? "" : "s"} from another device` : "synced");
   } catch (e) {
     // Never fatal. The log on this device is the source of truth; the server is

@@ -239,10 +239,56 @@ describe("bringing a deck", () => {
     expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
   });
 
-  // Reproduced (and removed, to leave the suite green): grade a card in the demo deck, start a sync of it and hold the server's answer
-  // (the browser's "online" event does that), open another deck, release the answer. The other deck then reads "1 seen · 1 new today":
-  // syncNow() files the demo's events into whichever deck is open when the answer lands, and saves them under that deck's key.
-  it.todo("should not file a sync answer for one deck into another opened while it was in flight (bug: app.ts syncNow ~L470-480 — pushes the response into the current `log`, not the deck it asked for)");
+  it.concurrent("should not file a sync answer for one deck into another opened while it was in flight", async () => {
+    // GIVEN a card graded in the demo deck, and a sync of it whose answer the server is holding back
+    const page = await open();
+    await ready(page);
+    await synced(page, "synced");
+    await answer(page, "Structured fields");
+    await grade(page, "Good");
+    const gate = deferred();
+    page.server.gate = gate.promise;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await synced(page, "syncing…");
+
+    // WHEN the learner opens another deck, and then the server answers
+    await loadDeckFile(page, PEOPLE);
+    gate.release();
+    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", { timeout: 15_000 });
+    await wait(500);
+
+    // THEN the other deck has no history of the demo's reviews
+    expect(await status(page)).toBe("3 cards · 0 seen · 0 due now · 0 new today");
+    expect(await savedLog(page, "people")).toEqual([]);
+
+    // WHEN they go back to the demo
+    await page.click("#demoBtn");
+    await page.waitForFunction(() => document.querySelector("#status")!.textContent!.startsWith("5 cards"));
+
+    // THEN its review is still there
+    expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
+  });
+
+  it.concurrent("should leave the demo deck alone when the answer for a deck that has no history arrives after switching to it", async () => {
+    // GIVEN a deck with no reviews, and a sync of it whose answer the server is holding back
+    const page = await open();
+    await ready(page);
+    await loadDeckFile(page, PEOPLE);
+    await synced(page, "synced");
+    const gate = deferred();
+    page.server.gate = gate.promise;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await synced(page, "syncing…");
+
+    // WHEN the learner goes back to the demo, and then the server answers
+    await page.click("#demoBtn");
+    await page.waitForFunction(() => document.querySelector("#status")!.textContent!.startsWith("5 cards"));
+    gate.release();
+    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", { timeout: 15_000 });
+
+    // THEN the demo still has no history
+    expect(await status(page)).toBe("5 cards · 0 seen · 0 due now · 0 new today");
+  });
 
   it.concurrent("should judge an accented name against the deck's near-identical names by its letters, not its accents", async () => {
     // GIVEN a deck with Renee Smith (asked first) and, close by, Rene Smith
@@ -695,9 +741,18 @@ describe("syncing history", () => {
     expect(page.server.posts[0]!.code).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  // syncCode() only writes the code back into the address when the link had no `s` at all, so a malformed one stays in the bar
-  // and bookmarking the page bookmarks a link that names no identity.
-  it.todo("should put the fresh code in the address when the link's code was malformed (bug: app.ts:457 — `!fromHash` skips replaceState for a malformed code)");
+  it.concurrent("should put the fresh code in the address when the link's code was malformed", async () => {
+    // GIVEN a link whose code is not 32 hex digits
+    const page = await open({ hash: "s=not-a-code" });
+
+    // WHEN the page loads
+    await ready(page);
+    await synced(page, "synced");
+
+    // THEN the address carries the fresh code that was used, so a bookmark names the identity
+    const code = page.server.posts[0]!.code;
+    expect(await page.evaluate(() => location.hash)).toBe(`#s=${code}`);
+  });
 
   it.concurrent("should sync again when the browser comes back online or the tab is shown again", async () => {
     // GIVEN a learner who has synced once
