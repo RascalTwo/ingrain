@@ -18,11 +18,6 @@ import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-declare global {
-  // eslint-disable-next-line no-var
-  var viz: { open(hash?: string | object, o?: { width?: number; height?: number; before?: (p: Page) => unknown }): Promise<Page & { errors: string[] }> };
-}
-
 export const deferred = () => { let release!: () => void; const promise = new Promise<void>((r) => { release = r; }); return { promise, release }; };
 export type LogEvent = [cardId: string, ts: number, rating: 1 | 2 | 3 | 4];
 export const AGAIN = 1, HARD = 2, GOOD = 3, EASY = 4;
@@ -199,7 +194,7 @@ export async function loadDeckFile(page: Page, deck: DeckFile, name = "people.js
   const dir = mkdtempSync(join(tmpdir(), "recall-"));
   const path = join(dir, name);
   writeFileSync(path, JSON.stringify(deck));
-  const input = await page.$("#file");
+  const input = await page.$("input#file");
   await input!.uploadFile(path);
   await page.waitForFunction((n) => document.querySelector("#recents")!.textContent!.includes(n), {}, deck.name);
 }

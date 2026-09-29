@@ -5,7 +5,7 @@
 import { describe, it, expect } from "bun:test";
 import {
   open, ready, text, prompt, status, verdict, ratings, answer, grade, savedLog, buckets, hear, micOn, heard, loadDeckFile, writeJson, PEOPLE,
-  daysAgo, deferred, AGAIN, GOOD, EASY, type RecallPage,
+  daysAgo, deferred, GOOD, EASY, type RecallPage,
 } from "./helpers.ts";
 
 const Q = ["What holds the data in this format?", "What is a card, exactly?", "Where does my progress live?", "Which scheduler decides the intervals?", "How is a spoken answer graded?"];
