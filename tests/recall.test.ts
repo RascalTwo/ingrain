@@ -4,12 +4,43 @@
 // order, a voice command that grades the next card, and history that does not sync and says it did.
 import { describe, it, expect } from "bun:test";
 import {
-  open, ready, text, prompt, status, verdict, ratings, answer, grade, savedLog, buckets, hear, micOn, heard, loadDeckFile, writeJson, PEOPLE,
-  recognitionEvent, daysAgo, deferred, GOOD, EASY, type RecallPage,
+  open,
+  ready,
+  text,
+  prompt,
+  status,
+  verdict,
+  ratings,
+  answer,
+  grade,
+  savedLog,
+  buckets,
+  hear,
+  micOn,
+  heard,
+  loadDeckFile,
+  writeJson,
+  PEOPLE,
+  recognitionEvent,
+  daysAgo,
+  deferred,
+  GOOD,
+  EASY,
+  type RecallPage,
 } from "./helpers.ts";
 
-const Q = ["What holds the data in this format?", "What is a card, exactly?", "Where does my progress live?", "Which scheduler decides the intervals?", "How is a spoken answer graded?"];
-const wait = async (ms: number) => { await new Promise<void>((r) => { setTimeout(r, ms); }); };
+const Q = [
+  "What holds the data in this format?",
+  "What is a card, exactly?",
+  "Where does my progress live?",
+  "Which scheduler decides the intervals?",
+  "How is a spoken answer graded?",
+];
+const wait = async (ms: number) => {
+  await new Promise<void>((r) => {
+    setTimeout(r, ms);
+  });
+};
 /** Poll until `done()` holds, or `ms` have passed. */
 const until = async (done: () => boolean, ms = 10_000, every = 50) => {
   const start = Date.now();
@@ -20,10 +51,17 @@ const until = async (done: () => boolean, ms = 10_000, every = 50) => {
 };
 /** Wait for the sync line to say something other than "syncing…". */
 const synced = async (page: RecallPage, want: RegExp | string) => {
-  await page.waitForFunction((w) => new RegExp(w, "u").test(document.querySelector("#sync")!.textContent), { timeout: 10_000 }, want instanceof RegExp ? want.source : want.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  await page.waitForFunction(
+    (w) => new RegExp(w, "u").test(document.querySelector("#sync")!.textContent),
+    { timeout: 10_000 },
+    want instanceof RegExp ? want.source : want.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
+  );
 };
 /** Reveal the card by pressing Enter on an empty box, as a learner who gives up does. */
-const giveUp = async (page: RecallPage) => { await page.keyboard.press("Enter"); await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden")); };
+const giveUp = async (page: RecallPage) => {
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden"));
+};
 
 describe("the demo deck", () => {
   it.concurrent("should open on the highest-weight card with every card unseen, and remember it was studied", async () => {
@@ -37,7 +75,15 @@ describe("the demo deck", () => {
     // THEN the heaviest card comes first, and nothing has been seen
     expect(await prompt(page)).toBe(Q[0]!);
     expect(await status(page)).toBe("5 cards · 0 seen · 0 due now · 0 new today");
-    expect(await buckets(page)).toEqual({ "never seen": 5, learning: 0, "< 1 day": 0, "1–7 days": 0, "1–4 weeks": 0, "1–6 months": 0, "6 months +": 0 });
+    expect(await buckets(page)).toEqual({
+      "never seen": 5,
+      learning: 0,
+      "< 1 day": 0,
+      "1–7 days": 0,
+      "1–4 weeks": 0,
+      "1–6 months": 0,
+      "6 months +": 0,
+    });
     // THEN the deck is on the "studied before" line
     expect(await text(page, "#recents")).toBe("Studied before: Demo — the deck format itself");
     expect(page.errors).toEqual([]);
@@ -53,7 +99,12 @@ describe("the demo deck", () => {
 
     // THEN it is marked correct, Good is the suggestion, and the answer shows
     expect(await verdict(page)).toEqual({ text: "✓ correct", kind: "right" });
-    expect(await ratings(page)).toEqual([["Again", false], ["Hard", false], ["Good", true], ["Easy", false]]);
+    expect(await ratings(page)).toEqual([
+      ["Again", false],
+      ["Hard", false],
+      ["Good", true],
+      ["Easy", false],
+    ]);
     expect(await text(page, "#back")).toContain("Structured fields");
     expect(await page.$eval("#answer", (e) => e.classList.contains("hidden"))).toBe(true);
   });
@@ -68,7 +119,12 @@ describe("the demo deck", () => {
 
     // THEN it says what they said, and Again is the suggestion
     expect(await verdict(page)).toEqual({ text: "✗ you said “A guess”", kind: "wrong" });
-    expect(await ratings(page)).toEqual([["Again", true], ["Hard", false], ["Good", false], ["Easy", false]]);
+    expect(await ratings(page)).toEqual([
+      ["Again", true],
+      ["Hard", false],
+      ["Good", false],
+      ["Easy", false],
+    ]);
   });
 
   it.concurrent("should show no verdict when the learner gives up, and suggest Again", async () => {
@@ -81,16 +137,24 @@ describe("the demo deck", () => {
 
     // THEN the answer is shown with no verdict, and Again is the suggestion
     expect(await verdict(page)).toEqual({ text: "", kind: "" });
-    expect(await ratings(page)).toEqual([["Again", true], ["Hard", false], ["Good", false], ["Easy", false]]);
+    expect(await ratings(page)).toEqual([
+      ["Again", true],
+      ["Hard", false],
+      ["Good", false],
+      ["Easy", false],
+    ]);
     expect(await text(page, "#back")).toContain("Structured fields");
   });
 
   // The judge ranks a closed set: an answer is right only if the wanted one is the NEAREST of every answer in the deck.
   for (const [said, right] of [
-    ["structured fields", true], ["Structred Feilds", true], ["STRUCTURED   FIELDS!", true], ["Structüred fields", true],
-    ["this browser", false],       // another card's exact answer
+    ["structured fields", true],
+    ["Structred Feilds", true],
+    ["STRUCTURED   FIELDS!", true],
+    ["Structüred fields", true],
+    ["this browser", false], // another card's exact answer
     ["zzzzzzzzzzzzzzzzzz", false], // gibberish
-    ["fields", false],             // too far from the wanted answer
+    ["fields", false], // too far from the wanted answer
   ] as const) {
     it.concurrent(`should judge "${said}" ${right ? "right" : "wrong"} for the first card`, async () => {
       // GIVEN the first card, whose answer is "Structured fields", among four other answers
@@ -155,7 +219,9 @@ describe("the demo deck", () => {
     // WHEN they grade all five cards
     for (let i = 0; i < 5; i++) {
       // oxlint-disable-next-line no-await-in-loop -- each card is graded on the page the previous grade left
-      await giveUp(page); await grade(page, "Good");
+      await giveUp(page);
+      // oxlint-disable-next-line no-await-in-loop -- each card is graded on the page the previous grade left
+      await grade(page, "Good");
     }
 
     // THEN the card area says nothing is due, with no answer box and no rating buttons
@@ -167,7 +233,12 @@ describe("the demo deck", () => {
 
   it.concurrent("should serve a due card before unseen ones, the most overdue first", async () => {
     // GIVEN history: card 4 reviewed 60 days ago and card 3 reviewed 30 days ago, both long overdue
-    const page = await open({ log: [["d4::q-a", daysAgo(60), GOOD], ["d3::q-a", daysAgo(30), GOOD]] });
+    const page = await open({
+      log: [
+        ["d4::q-a", daysAgo(60), GOOD],
+        ["d3::q-a", daysAgo(30), GOOD],
+      ],
+    });
 
     // WHEN the page loads
     await ready(page);
@@ -192,18 +263,32 @@ describe("the demo deck", () => {
     await grade(page, "Good");
 
     // WHEN the learner clicks "never seen"
-    await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>("#buckets > button")].find((b) => b.textContent === "never seen")!.click());
+    await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLButtonElement>("#buckets > button")]
+        .find((b) => b.textContent === "never seen")!
+        .click(),
+    );
 
     // THEN it lists the four unseen answers, in deck order
-    expect(await text(page, "#peek")).toBe("A note times a template · This browser · FSRS · Nearest match");
+    expect(await text(page, "#peek")).toBe(
+      "A note times a template · This browser · FSRS · Nearest match",
+    );
 
     // WHEN they click an empty bucket
-    await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>("#buckets > button")].find((b) => b.textContent === "6 months +")!.click());
+    await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLButtonElement>("#buckets > button")]
+        .find((b) => b.textContent === "6 months +")!
+        .click(),
+    );
 
     // THEN it says so
     expect(await text(page, "#peek")).toBe("(empty)");
     // THEN the bars are drawn in proportion: the fullest bucket is full width, an empty one has none
-    expect(await page.$$eval("#buckets .bucket-bar", (bs) => bs.slice(0, 2).map((b) => (b instanceof HTMLElement ? b.style.width : "")))).toEqual(["100%", "25%"]);
+    expect(
+      await page.$$eval("#buckets .bucket-bar", (bs) =>
+        bs.slice(0, 2).map((b) => (b instanceof HTMLElement ? b.style.width : "")),
+      ),
+    ).toEqual(["100%", "25%"]);
   });
 });
 
@@ -221,9 +306,13 @@ describe("bringing a deck", () => {
     expect(await page.$$eval("#front .prompt b", (b) => b.length)).toBe(0);
     // THEN three cards, and the one that cannot be made is named, not silently dropped
     expect(await status(page)).toBe("3 cards · 0 seen · 0 due now · 0 new today");
-    expect(await text(page, "#gaps")).toBe("1 in this deck produce no card — a field some template requires is missing: Nobody Special");
+    expect(await text(page, "#gaps")).toBe(
+      "1 in this deck produce no card — a field some template requires is missing: Nobody Special",
+    );
     // THEN both decks are on the "studied before" line, with the file this one came from
-    expect(await text(page, "#recents")).toBe("Studied before: People (people.json) · Demo — the deck format itself");
+    expect(await text(page, "#recents")).toBe(
+      "Studied before: People (people.json) · Demo — the deck format itself",
+    );
   });
 
   it.concurrent("should keep each deck's history apart", async () => {
@@ -232,7 +321,9 @@ describe("bringing a deck", () => {
     await ready(page);
     await answer(page, "Structured fields");
     await grade(page, "Good");
-    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", { timeout: 15_000 });
+    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", {
+      timeout: 15_000,
+    });
     const posted = page.server.posts.length;
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await until(() => page.server.posts.length !== posted, Infinity);
@@ -246,7 +337,9 @@ describe("bringing a deck", () => {
 
     // WHEN they go back to the demo
     await page.click("#demoBtn");
-    await page.waitForFunction(() => document.querySelector("#status")!.textContent.startsWith("5 cards"));
+    await page.waitForFunction(() =>
+      document.querySelector("#status")!.textContent.startsWith("5 cards"),
+    );
 
     // THEN its history is where they left it
     expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
@@ -267,7 +360,9 @@ describe("bringing a deck", () => {
     // WHEN the learner opens another deck, and then the server answers
     await loadDeckFile(page, PEOPLE);
     gate.release();
-    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", { timeout: 15_000 });
+    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", {
+      timeout: 15_000,
+    });
     await wait(500);
 
     // THEN the other deck has no history of the demo's reviews
@@ -276,7 +371,9 @@ describe("bringing a deck", () => {
 
     // WHEN they go back to the demo
     await page.click("#demoBtn");
-    await page.waitForFunction(() => document.querySelector("#status")!.textContent.startsWith("5 cards"));
+    await page.waitForFunction(() =>
+      document.querySelector("#status")!.textContent.startsWith("5 cards"),
+    );
 
     // THEN its review is still there
     expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
@@ -295,9 +392,13 @@ describe("bringing a deck", () => {
 
     // WHEN the learner goes back to the demo, and then the server answers
     await page.click("#demoBtn");
-    await page.waitForFunction(() => document.querySelector("#status")!.textContent.startsWith("5 cards"));
+    await page.waitForFunction(() =>
+      document.querySelector("#status")!.textContent.startsWith("5 cards"),
+    );
     gate.release();
-    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", { timeout: 15_000 });
+    await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", {
+      timeout: 15_000,
+    });
 
     // THEN the demo still has no history
     expect(await status(page)).toBe("5 cards · 0 seen · 0 due now · 0 new today");
@@ -307,10 +408,15 @@ describe("bringing a deck", () => {
     // GIVEN a deck with Renee Smith (asked first) and, close by, Rene Smith
     const page = await open();
     await ready(page);
-    const deck = { id: "renees", name: "Renees", templates: PEOPLE.templates, notes: [
-      { id: "r1", weight: 2, fields: { role: "the one with the double e", name: "Renee Smith" } },
-      { id: "r2", weight: 1, fields: { role: "the one with the single e", name: "Rene Smith" } },
-    ] };
+    const deck = {
+      id: "renees",
+      name: "Renees",
+      templates: PEOPLE.templates,
+      notes: [
+        { id: "r1", weight: 2, fields: { role: "the one with the double e", name: "Renee Smith" } },
+        { id: "r2", weight: 1, fields: { role: "the one with the single e", name: "Rene Smith" } },
+      ],
+    };
     await loadDeckFile(page, deck, "renees.json");
     expect(await prompt(page)).toBe("Who is the one with the double e?");
 
@@ -349,14 +455,17 @@ describe("bringing a deck", () => {
 });
 
 describe("speaking to the assistant", () => {
-  const model = { availability: "available" as const, plans: {
-    "skip the alumni": { intent: "filter", tags: ["alumni"], mode: "except" },
-    "only the iowa folks": { intent: "filter", tags: ["loc:iowa"], mode: "only" },
-    "show everyone": { intent: "filter", tags: [] },
-    "how many have i done": { intent: "stats" },
-    "what year did the titanic sink": { intent: "unknown" },
-    "only the martians": { intent: "filter", tags: ["martians"], mode: "only" },
-  } };
+  const model = {
+    availability: "available" as const,
+    plans: {
+      "skip the alumni": { intent: "filter", tags: ["alumni"], mode: "except" },
+      "only the iowa folks": { intent: "filter", tags: ["loc:iowa"], mode: "only" },
+      "show everyone": { intent: "filter", tags: [] },
+      "how many have i done": { intent: "stats" },
+      "what year did the titanic sink": { intent: "unknown" },
+      "only the martians": { intent: "filter", tags: ["martians"], mode: "only" },
+    },
+  };
   const withPeople = async () => {
     const page = await open({ model });
     await ready(page);
@@ -366,9 +475,16 @@ describe("speaking to the assistant", () => {
   };
   const says = async (page: RecallPage, want: string) => {
     try {
-      await page.waitForFunction((w) => document.querySelector("#says")!.textContent === w, { timeout: 10_000 }, want);
+      await page.waitForFunction(
+        (w) => document.querySelector("#says")!.textContent === w,
+        { timeout: 10_000 },
+        want,
+      );
     } catch (e: unknown) {
-      throw new Error(`the assistant never said "${want}"; it says "${await text(page, "#says")}" (${e instanceof Error ? e.message : String(e)})`, { cause: e });
+      throw new Error(
+        `the assistant never said "${want}"; it says "${await text(page, "#says")}" (${e instanceof Error ? e.message : String(e)})`,
+        { cause: e },
+      );
     }
   };
 
@@ -493,7 +609,9 @@ describe("answering by voice", () => {
     await hear(page, "lock it in");
 
     // THEN it is judged, and the hint says to grade by voice
-    await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden"));
+    await page.waitForFunction(
+      () => !document.querySelector("#back")!.classList.contains("hidden"),
+    );
     expect(await verdict(page)).toEqual({ text: "✓ correct", kind: "right" });
     expect(await text(page, "#hint")).toContain("Now say Again, Hard, Good or Easy.");
 
@@ -501,13 +619,17 @@ describe("answering by voice", () => {
     await hear(page, "good");
 
     // THEN the card was graded Good, and the next card is face down with no verdict: the words did not bleed onto it
-    await page.waitForFunction((q) => document.querySelector("#front .prompt")!.textContent !== q, {}, Q[0]!);
+    await page.waitForFunction(
+      (q) => document.querySelector("#front .prompt")!.textContent !== q,
+      {},
+      Q[0]!,
+    );
     expect((await savedLog(page)).map(([, , r]) => r)).toEqual([GOOD]);
     expect(await page.$eval("#back", (e) => e.classList.contains("hidden"))).toBe(true);
     expect(await verdict(page)).toEqual({ text: "", kind: "" });
   });
 
-  it.concurrent("should give up on a spoken \"I don't know\", showing the answer and suggesting Again", async () => {
+  it.concurrent('should give up on a spoken "I don\'t know", showing the answer and suggesting Again', async () => {
     // GIVEN the first card and the microphone on
     const page = await open();
     await ready(page);
@@ -517,7 +639,9 @@ describe("answering by voice", () => {
     await hear(page, "I don't know");
 
     // THEN the answer is shown with no verdict, and Again is suggested
-    await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden"));
+    await page.waitForFunction(
+      () => !document.querySelector("#back")!.classList.contains("hidden"),
+    );
     expect(await verdict(page)).toEqual({ text: "", kind: "" });
     expect((await ratings(page)).find(([, on]) => on)?.[0]).toBe("Again");
   });
@@ -532,7 +656,9 @@ describe("answering by voice", () => {
     await hear(page, "this browser lock it in");
 
     // THEN it is wrong, quoting what they said without the commit phrase
-    await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden"));
+    await page.waitForFunction(
+      () => !document.querySelector("#back")!.classList.contains("hidden"),
+    );
     expect(await verdict(page)).toEqual({ text: "✗ you said “this browser”", kind: "wrong" });
   });
 
@@ -546,7 +672,9 @@ describe("answering by voice", () => {
     await recognitionEvent(page, "error", { error: "not-allowed" });
 
     // THEN the learner is told how to fix it, and the button offers voice again
-    expect(await heard(page)).toBe("Microphone blocked — allow it in the address bar, then click again.");
+    expect(await heard(page)).toBe(
+      "Microphone blocked — allow it in the address bar, then click again.",
+    );
     expect(await text(page, "#mic")).toBe("🎙 Answer by voice");
     expect(await page.$eval("#mic", (e) => e.getAttribute("aria-pressed"))).toBe("false");
   });
@@ -631,12 +759,14 @@ describe("answering by voice", () => {
 
     // WHEN its session ends four times in a row before any audio (all within the half second the page allows a session to open in)
     await page.evaluate(() => {
-      Date.now = () => 0;   // pin the clock: a loaded machine must not make "within half a second" untrue
+      Date.now = () => 0; // pin the clock: a loaded machine must not make "within half a second" untrue
       for (let i = 0; i < 4; i++) window.__sr!.dispatchEvent(new Event("end"));
     });
 
     // THEN the page stops restarting it and says to type instead
-    expect(await heard(page)).toBe("Speech recognition keeps stopping before the mic opens. Type your answer instead.");
+    expect(await heard(page)).toBe(
+      "Speech recognition keeps stopping before the mic opens. Type your answer instead.",
+    );
     expect(await page.$eval("#mic", (e) => e.getAttribute("aria-pressed"))).toBe("false");
   });
 
@@ -649,8 +779,14 @@ describe("answering by voice", () => {
     await micOn(page);
 
     // THEN after a few seconds the page says to check the input device
-    await page.waitForFunction(() => document.querySelector("#heard")!.textContent.startsWith("Mic is open but hearing nothing"), { timeout: 25_000 });
-    expect(await heard(page)).toBe("Mic is open but hearing nothing — check your input device, or just type.");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#heard")!.textContent.startsWith("Mic is open but hearing nothing"),
+      { timeout: 25_000 },
+    );
+    expect(await heard(page)).toBe(
+      "Mic is open but hearing nothing — check your input device, or just type.",
+    );
   }, 40_000);
 });
 
@@ -665,13 +801,17 @@ describe("syncing history", () => {
     await synced(page, "synced");
 
     // THEN the server was sent their code, the deck, and the review it did not have
-    expect(page.server.posts[0]).toEqual({ code, deckId: "demo", events: [["d1::q-a", expect.any(Number), GOOD]] });
+    expect(page.server.posts[0]).toEqual({
+      code,
+      deckId: "demo",
+      events: [["d1::q-a", expect.any(Number), GOOD]],
+    });
     expect(await text(page, "#sync")).toBe("synced");
   });
 
   it.concurrent("should send a new review a few seconds after it is graded, and only that one", async () => {
     // GIVEN a learner who has synced once
-    const page = await open({ log: [["d3::q-a", Date.now() - 5000, GOOD]] });   // just reviewed, so not due: card 1 is next
+    const page = await open({ log: [["d3::q-a", Date.now() - 5000, GOOD]] }); // just reviewed, so not due: card 1 is next
     await ready(page);
     await synced(page, "synced");
 
@@ -680,14 +820,18 @@ describe("syncing history", () => {
     await grade(page, "Good");
 
     // THEN a few seconds later the server is sent that review, and only it: not the older one it already has
-    const sentGrade = () => page.server.posts.find((p) => p.events.some(([id]) => id === "d1::q-a"));
+    const sentGrade = () =>
+      page.server.posts.find((p) => p.events.some(([id]) => id === "d1::q-a"));
     await until(() => !!sentGrade(), 40_000, 100);
     expect(sentGrade()!.events.map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
   }, 70_000);
 
   it.concurrent("should pull the reviews another device made, once each, and say how many", async () => {
     // GIVEN this device has reviewed card 1, and another device has reviewed cards 1 and 2
-    const both: [string, number, 3][] = [["d1::q-a", daysAgo(3), GOOD], ["d2::q-a", daysAgo(2), GOOD]];
+    const both: [string, number, 3][] = [
+      ["d1::q-a", daysAgo(3), GOOD],
+      ["d2::q-a", daysAgo(2), GOOD],
+    ];
     const page = await open({ log: [both[0]!], remote: both });
 
     // WHEN the page syncs
@@ -702,7 +846,12 @@ describe("syncing history", () => {
 
   it.concurrent("should say reviews in the plural when it pulls more than one", async () => {
     // GIVEN another device that has reviewed two cards this one has not
-    const page = await open({ remote: [["d2::q-a", daysAgo(3), GOOD], ["d3::q-a", daysAgo(2), GOOD]] });
+    const page = await open({
+      remote: [
+        ["d2::q-a", daysAgo(3), GOOD],
+        ["d3::q-a", daysAgo(2), GOOD],
+      ],
+    });
 
     // WHEN the page syncs
     await ready(page);
@@ -722,7 +871,9 @@ describe("syncing history", () => {
     await synced(page, /offline/u);
 
     // THEN it says so, with why
-    expect(await text(page, "#sync")).toBe("offline — reviews are saved here and will sync later (HTTP 503)");
+    expect(await text(page, "#sync")).toBe(
+      "offline — reviews are saved here and will sync later (HTTP 503)",
+    );
 
     // WHEN the learner grades a card anyway
     await answer(page, "Structured fields");
@@ -786,7 +937,9 @@ describe("syncing history", () => {
     expect(page.server.posts.length).toBe(n + 1);
 
     // WHEN the tab is shown again
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+    );
     await until(() => page.server.posts.length !== n + 1);
 
     // THEN it synced once more
@@ -805,14 +958,24 @@ describe("syncing history", () => {
     await synced(page, "copied — this link carries your history, so keep it to yourself");
 
     // THEN the clipboard holds the app link with their code
-    expect(await page.evaluate(async () => { const held = await navigator.clipboard.readText(); return held; })).toBe(`${app}#s=${code}`);
+    expect(
+      await page.evaluate(async () => {
+        const held = await navigator.clipboard.readText();
+        return held;
+      }),
+    ).toBe(`${app}#s=${code}`);
 
     // WHEN they copy the app link
     await page.click("#applink");
     await synced(page, "copied the plain app link — no history attached");
 
     // THEN the clipboard holds the link with no code
-    expect(await page.evaluate(async () => { const held = await navigator.clipboard.readText(); return held; })).toBe(app);
+    expect(
+      await page.evaluate(async () => {
+        const held = await navigator.clipboard.readText();
+        return held;
+      }),
+    ).toBe(app);
   });
 });
 
@@ -828,7 +991,12 @@ describe("backing up progress", () => {
     await page.click("#export");
 
     // THEN the file holds the deck's id and the log the browser saved
-    const file: unknown = JSON.parse(await page.evaluate(async () => { const body = await window.__blob!.text(); return body; }));
+    const file: unknown = JSON.parse(
+      await page.evaluate(async () => {
+        const body = await window.__blob!.text();
+        return body;
+      }),
+    );
     const saved = await savedLog(page);
     expect(file).toEqual({ v: 1, deckId: "demo", log: saved });
     expect(saved.map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
@@ -836,16 +1004,25 @@ describe("backing up progress", () => {
 
   it.concurrent("should merge an imported backup into the history, once, in time order", async () => {
     // GIVEN card 2 reviewed a day ago on this device, and a backup with that review and one for card 3 two days ago
-    const mine: [string, number, 3] = ["d2::q-a", daysAgo(1), GOOD], theirs: [string, number, 3] = ["d3::q-a", daysAgo(2), GOOD];
+    const mine: [string, number, 3] = ["d2::q-a", daysAgo(1), GOOD],
+      theirs: [string, number, 3] = ["d3::q-a", daysAgo(2), GOOD];
     const page = await open({ log: [mine] });
     await ready(page);
-    const backup = writeJson("recall-demo-progress.json", { v: 1, deckId: "demo", log: [mine, theirs] });
+    const backup = writeJson("recall-demo-progress.json", {
+      v: 1,
+      deckId: "demo",
+      log: [mine, theirs],
+    });
 
     // WHEN the learner imports the backup, twice
     const importBackup = async () => {
       const [chooser] = await Promise.all([page.waitForFileChooser(), page.click("#importBtn")]);
       await chooser.accept([backup]);
-      await page.waitForFunction((n) => document.querySelector("#status")!.textContent.includes(`${n} seen`), {}, 2);
+      await page.waitForFunction(
+        (n) => document.querySelector("#status")!.textContent.includes(`${n} seen`),
+        {},
+        2,
+      );
     };
     await importBackup();
     await importBackup();
