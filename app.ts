@@ -19,10 +19,9 @@ interface SpeechRecognition {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onaudiostart: (() => void) | null;
-  onresult: ((e: SpeechRecognitionEvent) => void) | null;
-  onerror: ((e: SpeechRecognitionErrorEvent) => void) | null;
-  onend: (() => void) | null;
+  addEventListener(type: "audiostart" | "end", cb: () => void): void;
+  addEventListener(type: "result", cb: (e: SpeechRecognitionEvent) => void): void;
+  addEventListener(type: "error", cb: (e: SpeechRecognitionErrorEvent) => void): void;
   start(): void;
   abort(): void;
 }
@@ -33,7 +32,56 @@ declare global {
   }
 }
 
-const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
+const $ = (s: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(s);
+  if (!el) throw new Error(`missing element ${s}`);
+  return el;
+};
+const $input = (s: string): HTMLInputElement => {
+  const el = $(s);
+  if (!(el instanceof HTMLInputElement)) throw new TypeError(`${s} is not an input`);
+  return el;
+};
+/** Start async work nobody waits on; a failure is reported rather than lost. */
+const fire = (work: Promise<unknown>): void => { work.catch((e: unknown) => console.error(e)); };
+/** What a thrown value is called, for the page's one-line error messages. */
+const errName = (e: unknown): string => (e instanceof Error ? e.name : "Error");
+const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+// JSON from storage, the network and files is `unknown` until a guard has looked at it.
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
+const isTemplate = (v: unknown): v is Template =>
+  isObj(v) && ["id", "name", "front", "back", "answerField"].every((k) => typeof v[k] === "string") && isStrArr(v["requires"]);
+const isNote = (v: unknown): v is Note =>
+  isObj(v) && typeof v["id"] === "string" && isObj(v["fields"])
+  && (v["weight"] === undefined || typeof v["weight"] === "number") && (v["tags"] === undefined || isStrArr(v["tags"]));
+const isDeck = (v: unknown): v is Deck =>
+  isObj(v) && typeof v["id"] === "string" && typeof v["name"] === "string"
+  && Array.isArray(v["templates"]) && v["templates"].every(isTemplate)
+  && Array.isArray(v["notes"]) && v["notes"].every(isNote)
+  && (v["defaultTags"] === undefined || isStrArr(v["defaultTags"]));
+const isLogEvent = (v: unknown): v is LogEvent =>
+  Array.isArray(v) && v.length === 3 && typeof v[0] === "string" && typeof v[1] === "number" && typeof v[2] === "number";
+/** The review events under `key` of a JSON value (an array itself when `key` is omitted); anything malformed is dropped. */
+const eventsAt = (body: unknown, key?: string): LogEvent[] => {
+  const list = key === undefined ? body : isObj(body) ? body[key] : undefined;
+  return Array.isArray(list) ? list.filter(isLogEvent) : [];
+};
+const isRecent = (v: unknown): v is Recent =>
+  isObj(v) && typeof v["id"] === "string" && typeof v["name"] === "string"
+  && (v["file"] === null || typeof v["file"] === "string") && typeof v["at"] === "number";
+const readRecents = (): Recent[] => {
+  const list: unknown = JSON.parse(localStorage.getItem("recall:recents") ?? "[]");
+  return Array.isArray(list) ? list.filter(isRecent) : [];
+};
+const toPlan = (v: unknown): Plan => {
+  if (!isObj(v) || typeof v["intent"] !== "string") return { intent: "unknown" };
+  const plan: Plan = { intent: v["intent"] };
+  if (isStrArr(v["tags"])) plan.tags = v["tags"];
+  if (typeof v["mode"] === "string") plan.mode = v["mode"];
+  return plan;
+};
 const scheduler = fsrs(generatorParameters({ enable_fuzz: true }));
 
 // ─── deck ────────────────────────────────────────────────────────────────────
@@ -70,12 +118,12 @@ const buildCards = (d: Deck): CardItem[] =>
       .map((t) => ({ id: `${note.id}::${t.id}`, note, tpl: t, weight: note.weight ?? 1 })),
   );
 
-const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]!);
+const esc = (s: unknown) => String(s).replaceAll(/[&<>"']/gu, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]!);
 
 /** Templates are HTML authored by the deck (trusted); field values are escaped,
  *  since a deck you were handed is not. */
 const render = (tplStr: string, fields: Record<string, string>) =>
-  tplStr.replace(/\{\{(\w+)\}\}/g, (_: string, f: string) => esc(fields[f] ?? ""));
+  tplStr.replaceAll(/\{\{(\w+)\}\}/gu, (_: string, f: string) => esc(fields[f] ?? ""));
 
 // ─── progress: an append-only log, replayed ──────────────────────────────────
 // Immutable events mean merging two devices later is concatenation, not conflict
@@ -83,14 +131,14 @@ const render = (tplStr: string, fields: Record<string, string>) =>
 const logKey = () => `recall:${deck.id}:log`;
 let log: LogEvent[] = [];
 
-const loadLog = () => { try { log = JSON.parse(localStorage.getItem(logKey()) as string) ?? []; } catch { log = []; } };
+const loadLog = () => { try { log = eventsAt(JSON.parse(localStorage.getItem(logKey()) ?? "[]")); } catch { log = []; } };
 const saveLog = () => localStorage.setItem(logKey(), JSON.stringify(log));
 
 /** Fold the log into current FSRS state per card. */
 function replay() {
   const byCard = new Map<string, FsrsCard>();
   for (const [cardId, ts, rating] of log) {
-    const prev = byCard.get(cardId) ?? createEmptyCard<FsrsCard>(new Date(ts));
+    const prev: FsrsCard = byCard.get(cardId) ?? createEmptyCard(new Date(ts));
     byCard.set(cardId, scheduler.next(prev, new Date(ts), rating).card);
   }
   return byCard;
@@ -110,10 +158,10 @@ function pickNext() {
   const now = Date.now();
   const due = cards
     .filter((c) => state.has(c.id) && state.get(c.id)!.due.getTime() <= now)
-    .sort((a, b) => +state.get(a.id)!.due - +state.get(b.id)!.due);
-  if (due.length) return due[0];
+    .toSorted((a, b) => +state.get(a.id)!.due - +state.get(b.id)!.due);
+  if (due.length > 0) return due[0];
 
-  const fresh = cards.filter((c) => !state.has(c.id)).sort((a, b) => b.weight - a.weight);
+  const fresh = cards.filter((c) => !state.has(c.id)).toSorted((a, b) => b.weight - a.weight);
   return fresh[0] ?? null;
 }
 
@@ -122,7 +170,7 @@ function pickNext() {
 // answers is a much easier problem, so that is the one we solve.
 // NFD first so "Renée" decomposes to "e" + a combining mark, which the ASCII
 // filter then drops — otherwise the accented letter is dropped whole.
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+const norm = (s: string) => s.toLowerCase().normalize("NFD").replaceAll(/[^a-z0-9 ]/gu, "").replaceAll(/\s+/gu, " ").trim();
 
 function distance(a: string, b: string) {
   const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -161,7 +209,7 @@ function judge(said: string, want: string, candidates: string[]) {
 /** Every answer this template can have — the closed set to rank against. */
 let candidates: string[] = [];
 const answersFor = (tpl: Template) => [...new Set(
-  cards.filter((c) => c.tpl.id === tpl.id).map((c) => c.note.fields[tpl.answerField]).filter(Boolean) as string[],
+  cards.filter((c) => c.tpl.id === tpl.id).flatMap((c) => { const a = c.note.fields[tpl.answerField]; return a ? [a] : []; }),
 )];
 
 // ─── review loop ─────────────────────────────────────────────────────────────
@@ -175,7 +223,7 @@ function show(card: CardItem) {
   $("#back").classList.add("hidden");
   $("#verdict").textContent = "";
   $("#verdict").className = "verdict";
-  $<HTMLInputElement>("#answer").value = "";
+  $input("#answer").value = "";
   $("#heard").textContent = "";
   $("#rating").innerHTML = "";
   $("#answer").classList.remove("hidden");
@@ -188,10 +236,10 @@ function reveal(said: string) {
   if (revealed) return;
   revealed = true;
   const want = current!.note.fields[current!.tpl.answerField] ?? "";
-  const right = said != null && judge(said, want, candidates);
+  const right = judge(said, want, candidates);
   $("#back").classList.remove("hidden");
   $("#answer").classList.add("hidden");
-  if (said != null && said.trim()) {
+  if (said.trim()) {
     $("#verdict").textContent = right ? "✓ correct" : `✗ you said “${said.trim()}”`;
     $("#verdict").className = `verdict ${right ? "right" : "wrong"}`;
   }
@@ -203,7 +251,7 @@ function reveal(said: string) {
     b.dataset["vizId"] = `rate-${label.toLowerCase()}`;
     b.dataset["label"] = `Grade this card ${label}`;
     if (r === suggest) b.setAttribute("aria-pressed", "true");
-    b.onclick = () => grade(r);
+    b.addEventListener("click", () => grade(r));
     $("#rating").append(b);
   }
   hint();
@@ -215,7 +263,8 @@ function grade(rating: Grade) {
   syncSoon();
   drawBuckets();
   const next = pickNext();
-  next ? show(next) : done();
+  if (next) show(next);
+  else done();
 }
 
 function done() {
@@ -265,11 +314,11 @@ function drawBuckets() {
   BUCKETS.forEach(([label], i) => {
     const btn = document.createElement("button");
     btn.textContent = label;
-    btn.onclick = () => {
-      $("#peek").textContent = groups[i]!.length
+    btn.addEventListener("click", () => {
+      $("#peek").textContent = groups[i]!.length > 0
         ? groups[i]!.map((c) => c.note.fields[c.tpl.answerField] ?? c.id).join(" · ")
         : "(empty)";
-    };
+    });
     const bar = document.createElement("div");
     bar.className = "bucket-bar";
     bar.style.width = `${(groups[i]!.length / max) * 100}%`;
@@ -297,12 +346,12 @@ function hint() {
 
 // ─── voice ───────────────────────────────────────────────────────────────────
 const COMMANDS: Record<string, Grade> = { again: Rating.Again, hard: Rating.Hard, good: Rating.Good, easy: Rating.Easy };
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 const DEAF = "Mic is open but hearing nothing — check your input device, or just type.";
 // You commit deliberately. Silence used to commit for you, which punished
 // thinking: pause to remember a name and it graded you as wrong.
-const COMMIT = /\b(lock it in|lock in|submit|that'?s my answer)\b/i;
-const GIVEUP = /\b(i don'?t know|no idea|dunno|skip|pass)\b/i;
+const COMMIT = /\b(lock it in|lock in|submit|that'?s my answer)\b/iu;
+const GIVEUP = /\b(i don'?t know|no idea|dunno|skip|pass)\b/iu;
 
 let rec: SpeechRecognition | null = null;
 // Intent, tracked apart from `rec`: Chrome ends a session on its own after a
@@ -327,7 +376,7 @@ function setMic(on: boolean) {
 
 function micFailed(msg: string) {
   setMic(false);
-  try { rec?.abort(); } catch {}
+  try { rec?.abort(); } catch { /* the session is already gone */ }
   rec = null;
   $("#heard").textContent = msg;
 }
@@ -339,8 +388,8 @@ function handleSpeech(said: string, settled: boolean) {
   const wake = said.match(WAKE);
   if (wake) {
     const utterance = said.slice(wake.index! + wake[0].length).trim();
-    $("#heard").textContent = `\u201c${said.trim()}\u201d`;
-    if (settled && utterance) { resetSpeech(); $("#heard").textContent = ""; command(utterance); }
+    $("#heard").textContent = `\u201C${said.trim()}\u201D`;
+    if (settled && utterance) { resetSpeech(); $("#heard").textContent = ""; fire(command(utterance)); }
     return;
   }
   if (!current) return;
@@ -350,13 +399,13 @@ function handleSpeech(said: string, settled: boolean) {
     // correct yourself, and only then commit. Nothing fires until you do.
     const hit = said.match(COMMIT);
     const spoken = hit ? said.slice(0, hit.index) : said;
-    $("#heard").textContent = spoken.trim() ? `\u201c${spoken.trim()}\u201d` : "";
+    $("#heard").textContent = spoken.trim() ? `\u201C${spoken.trim()}\u201D` : "";
     if (GIVEUP.test(spoken)) { resetSpeech(); return reveal(""); }
     if (hit) { resetSpeech(); return reveal(spoken); }
     return;
   }
-  $("#heard").textContent = said.trim() ? `\u201c${said.trim()}\u201d` : "";
-  const word = norm(said).split(" ").reverse().find((w) => w in COMMANDS);
+  $("#heard").textContent = said.trim() ? `\u201C${said.trim()}\u201D` : "";
+  const word = norm(said).split(" ").toReversed().find((w) => w in COMMANDS);
   if (word) { resetSpeech(); grade(COMMANDS[word]!); }
 }
 
@@ -368,43 +417,42 @@ function build() {
   r.interimResults = true;    // act on partials, mid-sentence
   r.lang = "en-US";
   // Chrome 139+ can recognise on-device, so audio never reaches a server.
-  try { if ("processLocally" in r) r.processLocally = true; } catch {}
+  try { if ("processLocally" in r) r.processLocally = true; } catch { /* not supported: recognise remotely as before */ }
 
-  r.onaudiostart = () => {
+  r.addEventListener("audiostart", () => {
     gotAudio = true;
     stillborn = 0;
     if ($("#heard").textContent === DEAF) $("#heard").textContent = "";
-  };
-  r.onresult = (e) => {
+  });
+  r.addEventListener("result", (e) => {
     // A restarted session starts its list over, stranding the old offset.
     if (speechFrom > e.results.length) speechFrom = 0;
     inFlightEnd = e.results.length;
     const chunk = [...e.results].slice(speechFrom);
     handleSpeech(chunk.map((x) => x[0]!.transcript).join(" "), chunk.some((x) => x.isFinal));
-  };
-  r.onerror = (e) => {
+  });
+  r.addEventListener("error", (e) => {
     if (e.error === "no-speech" || e.error === "aborted") return;   // routine; onend restarts
     micFailed(e.error === "not-allowed"
       ? "Microphone blocked — allow it in the address bar, then click again."
       : `Microphone error: ${e.error}`);
-  };
-  r.onend = () => {
+  });
+  r.addEventListener("end", () => {
     if (!micOn) return;
     // A session that dies before the mic ever opened is a failure, not a
     // silence timeout. Restarting it immediately turns one failure into
     // thousands per second — a flickering recording indicator and no audio.
-    if (Date.now() - startedAt < 500 && !gotAudio) {
-      if (++stillborn >= 4) {
-        return micFailed("Speech recognition keeps stopping before the mic opens. Type your answer instead.");
-      }
+    if (Date.now() - startedAt < 500 && !gotAudio && ++stillborn >= 4) {
+      micFailed("Speech recognition keeps stopping before the mic opens. Type your answer instead.");
+      return;
     }
     setTimeout(() => { if (micOn) listen(); }, 500);
-  };
+  });
   return r;
 }
 
 function listen() {
-  if (!rec) rec = build();
+  rec ??= build();
   startedAt = Date.now();
   gotAudio = false;
   // A session can stay open while no audio ever arrives — wrong input device,
@@ -412,13 +460,13 @@ function listen() {
   // which is exactly the failure that made this feel broken.
   setTimeout(() => { if (micOn && !gotAudio) $("#heard").textContent = DEAF; }, 4000);
   try { rec.start(); }
-  catch (e) { if ((e as Error).name !== "InvalidStateError") micFailed(`Could not start the mic: ${(e as Error).name}`); }
+  catch (e) { if (errName(e) !== "InvalidStateError") micFailed(`Could not start the mic: ${errName(e)}`); }
 }
 
 function toggleMic() {
   if (micOn) {
     setMic(false);
-    try { rec?.abort(); } catch {}
+    try { rec?.abort(); } catch { /* the session is already gone */ }
     rec = null;
     if ($("#heard").textContent === DEAF) $("#heard").textContent = "";
     return;
@@ -443,7 +491,7 @@ const SYNC_URL = "https://hgvsjhchqskii5lqrhfp64hqom0dqhwb.lambda-url.us-east-1.
 
 function syncCode() {
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("s");
-  if (fromHash && /^[0-9a-f]{32}$/.test(fromHash)) {
+  if (fromHash && /^[0-9a-f]{32}$/u.test(fromHash)) {
     localStorage.setItem("recall:code", fromHash);
     return fromHash;
   }
@@ -479,38 +527,40 @@ async function syncNow() {
       body: JSON.stringify({ code: syncCode(), deckId: asked.id, events: fresh }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const { events = [] }: { events?: LogEvent[] } = await res.json();
+    const events = eventsAt(await res.json(), "events");
 
     // The learner may have switched decks while this was in flight: file the answer under the deck it was asked for.
-    const current = asked.id === deck.id;
-    const mine: LogEvent[] = current ? log : JSON.parse(localStorage.getItem(`recall:${asked.id}:log`) ?? "[]");
+    const sameDeck = asked.id === deck.id;
+    const mine: LogEvent[] = sameDeck ? log : eventsAt(JSON.parse(localStorage.getItem(`recall:${asked.id}:log`) ?? "[]"));
     const seen = new Set(mine.map((e) => e.join("|")));
     let added = 0;
     for (const e of events) if (!seen.has(e.join("|"))) { mine.push(e); added++; }
     if (added) {
       mine.sort((a, b) => a[1] - b[1]);
       localStorage.setItem(`recall:${asked.id}:log`, JSON.stringify(mine));
-      if (current) applyFilter();
+      if (sameDeck) applyFilter();
     }
-    localStorage.setItem(`recall:${asked.id}:synced`, String(mine.reduce((m, e) => Math.max(m, e[1]), 0)));
+    let newest = 0;
+    for (const e of mine) newest = Math.max(newest, e[1]);
+    localStorage.setItem(`recall:${asked.id}:synced`, String(newest));
     syncSays(added ? `synced — pulled ${added} review${added === 1 ? "" : "s"} from another device` : "synced");
   } catch (e) {
     // Never fatal. The log on this device is the source of truth; the server is
     // a convenience, and losing it must not cost you a study session.
-    syncSays(`offline — reviews are saved here and will sync later (${(e as Error).message})`);
+    syncSays(`offline — reviews are saved here and will sync later (${errMessage(e)})`);
     // "Later" has to mean something. Without a retry, a session that goes offline
     // and comes back pushes nothing until you happen to grade again or reload —
     // and if the browser evicts storage first (Safari does, after 7 days) those
     // reviews are gone with it.
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(syncNow, 30000);
+    syncTimer = setTimeout(() => fire(syncNow()), 30000);
   }
 }
 
 /** Grading fires this; a burst of cards should cost one request, not twenty. */
 function syncSoon() {
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(syncNow, 4000);
+  syncTimer = setTimeout(() => fire(syncNow()), 4000);
 }
 
 // ─── recents: what you have studied, and which file it came from ─────────────
@@ -519,15 +569,15 @@ function syncSoon() {
 // not your deck.
 function remember(fileName: string | null | undefined) {
   const key = "recall:recents";
-  const list: Recent[] = JSON.parse(localStorage.getItem(key) ?? "[]").filter((r: Recent) => r.id !== deck.id);
+  const list = readRecents().filter((r) => r.id !== deck.id);
   list.unshift({ id: deck.id, name: deck.name, file: fileName ?? null, at: Date.now() });
   localStorage.setItem(key, JSON.stringify(list.slice(0, 12)));
   drawRecents();
 }
 
 function drawRecents() {
-  const list: Recent[] = JSON.parse(localStorage.getItem("recall:recents") ?? "[]");
-  $("#recents").innerHTML = list.length
+  const list = readRecents();
+  $("#recents").innerHTML = list.length > 0
     ? "Studied before: " + list.map((r) =>
         `${esc(r.name)}${r.file ? ` <span class="dim">(${esc(r.file)})</span>` : ""}`).join(" · ")
     : "";
@@ -537,7 +587,7 @@ function drawRecents() {
 // Gemini Nano via the Prompt API. No key, no server, no page-side download —
 // Chrome supplies the model, so this stays a static shareable page. Absent
 // browser support the app simply has no assistant; nothing else changes.
-const WAKE = /\b(recall|rachel|recon)\b[,\s]*/i;   // homophones the recogniser hands back
+const WAKE = /\b(recall|rachel|recon)\b[,\s]*/iu;   // homophones the recogniser hands back
 let assistantSession: LanguageModelSession | null = null;
 
 const says = (msg: string) => { $("#says").textContent = msg; };
@@ -599,7 +649,7 @@ async function assistant() {
         ...SHOTS,
       ],
     });
-  } catch (e) { says(`Could not start the on-device model: ${(e as Error).name}`); return null; }
+  } catch (e) { says(`Could not start the on-device model: ${errName(e)}`); return null; }
   says("");
   return assistantSession;
 }
@@ -607,12 +657,12 @@ async function assistant() {
 async function command(utterance: string) {
   const session = await assistant();
   if (!session) return;
-  says(`\u201c${utterance}\u201d …`);
+  says(`\u201C${utterance}\u201D …`);
   let plan: Plan;
   try {
-    plan = JSON.parse(await session.prompt(utterance, { responseConstraint: intentSchema() }));
+    plan = toPlan(JSON.parse(await session.prompt(utterance, { responseConstraint: intentSchema() })));
   } catch (e) {
-    says(`Could not read that: ${(e as Error).name}`);
+    says(`Could not read that: ${errName(e)}`);
     return;
   }
   if (plan.intent === "stats") {
@@ -621,9 +671,9 @@ async function command(utterance: string) {
   }
   if (plan.intent === "filter") {
     const tags = plan.tags ?? [];
-    filter = tags.length ? { tags, mode: plan.mode ?? "only" } : null;
+    filter = tags.length > 0 ? { tags, mode: plan.mode ?? "only" } : null;
     applyFilter();
-    return says(tags.length
+    return says(tags.length > 0
       ? `${plan.mode === "except" ? "Hiding" : "Showing only"} ${tags.join(", ")} — ${nCards(cards.length)}.`
       : `Studying the whole deck — ${nCards(cards.length)}.`);
   }
@@ -635,87 +685,105 @@ let allCards: CardItem[] = [];               // every card the deck can produce
 let filter: { tags: string[]; mode: string } | null = null;               // { tags: [...], mode: "only" | "except" }
 
 /** Every tag in the deck — the vocabulary the assistant is allowed to filter by. */
-const deckTags = () => [...new Set(deck.notes.flatMap((n) => n.tags ?? []))].sort();
+const deckTags = () => [...new Set(deck.notes.flatMap((n) => n.tags ?? []))].toSorted();
 
 function applyFilter() {
   const t = filter?.tags ?? [];
-  cards = !t.length
+  cards = t.length === 0
     ? allCards
     : allCards.filter((c) => {
         const hit = t.some((tag) => c.note.tags?.includes(tag));
         return filter!.mode === "except" ? !hit : hit;
       });
-  if (!cards.length) cards = allCards;   // never strand the user with an empty deck
+  if (cards.length === 0) cards = allCards;   // never strand the user with an empty deck
 
   // Notes no template could satisfy still exist — they are just unreviewable.
   // Say so, rather than letting those people silently vanish from the deck.
   const live = new Set(cards.map((c) => c.note.id));
   const cardless = deck.notes.filter((n) => !live.has(n.id) && inFilter(n));
   const label = (n: Note) => Object.values(n.fields)[0] ?? n.id;
-  $("#gaps").textContent = cardless.length
+  $("#gaps").textContent = cardless.length > 0
     ? `${cardless.length} in this deck produce no card — a field some template requires is missing: ${cardless.map(label).join(", ")}`
     : "";
 
   drawBuckets();
   const next = pickNext();
-  next ? show(next) : done();
+  if (next) show(next);
+  else done();
 }
 
 function inFilter(note: Note) {
   const t = filter?.tags ?? [];
-  if (!t.length) return true;
+  if (t.length === 0) return true;
   const hit = t.some((tag) => note.tags?.includes(tag));
   return filter!.mode === "except" ? !hit : hit;
 }
 
 // ─── wiring ──────────────────────────────────────────────────────────────────
 async function loadDeck(source: string | Deck) {
-  deck = typeof source === "string" ? await (await fetch(source)).json() : source;
+  if (typeof source === "string") {
+    const fetched: unknown = await (await fetch(source)).json();
+    if (!isDeck(fetched)) throw new TypeError(`${source} is not a deck`);
+    deck = fetched;
+  } else deck = source;
   allCards = buildCards(deck);
   filter = deck.defaultTags?.length ? { tags: deck.defaultTags, mode: "only" } : null;
   assistantSession = null;       // a new deck means a new tag vocabulary
   loadLog();
   applyFilter();
   remember(typeof source === "string" ? null : source.__file);
-  syncNow();
+  fire(syncNow());
 }
 
 $("#answer").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
-  revealed ? grade(Rating.Good) : reveal($<HTMLInputElement>("#answer").value);
+  if (revealed) grade(Rating.Good);
+  else reveal($input("#answer").value);
 });
-$("#mic").onclick = toggleMic;
-$("#export").onclick = () => {
+$("#mic").addEventListener("click", toggleMic);
+$("#export").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify({ v: 1, deckId: deck.id, log })], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `recall-${deck.id}-progress.json`;
   a.click();
-};
-addEventListener("online", syncNow);
-addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); });
+});
+addEventListener("online", () => fire(syncNow()));
+addEventListener("visibilitychange", () => { if (!document.hidden) fire(syncNow()); });
 
-$("#mylink").onclick = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}#s=${syncCode()}`)
-  .then(() => syncSays("copied — this link carries your history, so keep it to yourself"));
-$("#applink").onclick = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}`)
-  .then(() => syncSays("copied the plain app link — no history attached"));
-$("#importBtn").onclick = () => $("#import").click();
-$("#import").onchange = async (e) => {
-  const incoming = JSON.parse(await (e.target as HTMLInputElement).files![0]!.text());
+$("#mylink").addEventListener("click", () => {
+  fire(navigator.clipboard.writeText(`${location.origin}${location.pathname}#s=${syncCode()}`)
+    .then(() => syncSays("copied — this link carries your history, so keep it to yourself")));
+});
+$("#applink").addEventListener("click", () => {
+  fire(navigator.clipboard.writeText(`${location.origin}${location.pathname}`)
+    .then(() => syncSays("copied the plain app link — no history attached")));
+});
+$("#importBtn").addEventListener("click", () => $("#import").click());
+
+async function importLog() {
+  const f = $input("#import").files?.[0];
+  if (!f) return;
+  const incoming: unknown = JSON.parse(await f.text());
   // Events are immutable, so merging is dedupe-and-sort. No conflicts to resolve.
   const seen = new Set(log.map((x) => x.join("|")));
-  for (const ev of incoming.log ?? []) if (!seen.has(ev.join("|"))) log.push(ev);
+  for (const ev of eventsAt(incoming, "log")) if (!seen.has(ev.join("|"))) log.push(ev);
   log.sort((a, b) => a[1] - b[1]);
   saveLog();
   drawBuckets();
   refreshStatus();
-};
-$("#file").onchange = async (e) => {
-  const f = (e.target as HTMLInputElement).files![0]!;
-  const parsed = JSON.parse(await f.text());
-  parsed.__file = f.name;          // for the recents hint only; never persisted to the deck
-  loadDeck(parsed);
-};
-$("#demoBtn").onclick = () => loadDeck(DEMO);
+}
+$("#import").addEventListener("change", () => { fire(importLog()); });
 
-loadDeck(DEMO);
+async function openDeckFile() {
+  const f = $input("#file").files?.[0];
+  if (!f) return;
+  const parsed: unknown = JSON.parse(await f.text());
+  if (!isDeck(parsed)) throw new TypeError(`${f.name} is not a deck`);
+  // __file is for the recents hint only; it is never persisted to the deck.
+  await loadDeck({ ...parsed, __file: f.name });
+}
+$("#file").addEventListener("change", () => { fire(openDeckFile()); });
+$("#demoBtn").addEventListener("click", () => { fire(loadDeck(DEMO)); });
+
+fire(loadDeck(DEMO));

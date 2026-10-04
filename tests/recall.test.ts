@@ -5,13 +5,23 @@
 import { describe, it, expect } from "bun:test";
 import {
   open, ready, text, prompt, status, verdict, ratings, answer, grade, savedLog, buckets, hear, micOn, heard, loadDeckFile, writeJson, PEOPLE,
-  daysAgo, deferred, GOOD, EASY, type RecallPage,
+  recognitionEvent, daysAgo, deferred, GOOD, EASY, type RecallPage,
 } from "./helpers.ts";
 
 const Q = ["What holds the data in this format?", "What is a card, exactly?", "Where does my progress live?", "Which scheduler decides the intervals?", "How is a spoken answer graded?"];
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const wait = async (ms: number) => { await new Promise<void>((r) => { setTimeout(r, ms); }); };
+/** Poll until `done()` holds, or `ms` have passed. */
+const until = async (done: () => boolean, ms = 10_000, every = 50) => {
+  const start = Date.now();
+  while (!done() && Date.now() - start < ms) {
+    // oxlint-disable-next-line no-await-in-loop -- polling: each check must wait for the previous sleep
+    await wait(every);
+  }
+};
 /** Wait for the sync line to say something other than "syncing…". */
-const synced = (page: RecallPage, want: RegExp | string) => page.waitForFunction((w) => new RegExp(w).test(document.querySelector("#sync")!.textContent!), { timeout: 10_000 }, want instanceof RegExp ? want.source : want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+const synced = async (page: RecallPage, want: RegExp | string) => {
+  await page.waitForFunction((w) => new RegExp(w, "u").test(document.querySelector("#sync")!.textContent), { timeout: 10_000 }, want instanceof RegExp ? want.source : want.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+};
 /** Reveal the card by pressing Enter on an empty box, as a learner who gives up does. */
 const giveUp = async (page: RecallPage) => { await page.keyboard.press("Enter"); await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden")); };
 
@@ -143,7 +153,10 @@ describe("the demo deck", () => {
     await ready(page);
 
     // WHEN they grade all five cards
-    for (let i = 0; i < 5; i++) { await giveUp(page); await grade(page, "Good"); }
+    for (let i = 0; i < 5; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- each card is graded on the page the previous grade left
+      await giveUp(page); await grade(page, "Good");
+    }
 
     // THEN the card area says nothing is due, with no answer box and no rating buttons
     expect(await text(page, "#front")).toContain("Nothing due 🎉");
@@ -190,7 +203,7 @@ describe("the demo deck", () => {
     // THEN it says so
     expect(await text(page, "#peek")).toBe("(empty)");
     // THEN the bars are drawn in proportion: the fullest bucket is full width, an empty one has none
-    expect(await page.$$eval("#buckets .bucket-bar", (bs) => bs.slice(0, 2).map((b) => (b as HTMLElement).style.width))).toEqual(["100%", "25%"]);
+    expect(await page.$$eval("#buckets .bucket-bar", (bs) => bs.slice(0, 2).map((b) => (b instanceof HTMLElement ? b.style.width : "")))).toEqual(["100%", "25%"]);
   });
 });
 
@@ -222,7 +235,7 @@ describe("bringing a deck", () => {
     await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", { timeout: 15_000 });
     const posted = page.server.posts.length;
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
-    while (page.server.posts.length === posted) await wait(50);
+    await until(() => page.server.posts.length !== posted, Infinity);
     await synced(page, "synced");
 
     // WHEN the learner loads another deck
@@ -233,7 +246,7 @@ describe("bringing a deck", () => {
 
     // WHEN they go back to the demo
     await page.click("#demoBtn");
-    await page.waitForFunction(() => document.querySelector("#status")!.textContent!.startsWith("5 cards"));
+    await page.waitForFunction(() => document.querySelector("#status")!.textContent.startsWith("5 cards"));
 
     // THEN its history is where they left it
     expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
@@ -263,7 +276,7 @@ describe("bringing a deck", () => {
 
     // WHEN they go back to the demo
     await page.click("#demoBtn");
-    await page.waitForFunction(() => document.querySelector("#status")!.textContent!.startsWith("5 cards"));
+    await page.waitForFunction(() => document.querySelector("#status")!.textContent.startsWith("5 cards"));
 
     // THEN its review is still there
     expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
@@ -282,7 +295,7 @@ describe("bringing a deck", () => {
 
     // WHEN the learner goes back to the demo, and then the server answers
     await page.click("#demoBtn");
-    await page.waitForFunction(() => document.querySelector("#status")!.textContent!.startsWith("5 cards"));
+    await page.waitForFunction(() => document.querySelector("#status")!.textContent.startsWith("5 cards"));
     gate.release();
     await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", { timeout: 15_000 });
 
@@ -351,8 +364,13 @@ describe("speaking to the assistant", () => {
     await micOn(page);
     return page;
   };
-  const says = (page: RecallPage, want: string) => page.waitForFunction((w) => document.querySelector("#says")!.textContent === w, { timeout: 10_000 }, want)
-    .catch(async (e) => { throw new Error(`the assistant never said "${want}"; it says "${await text(page, "#says")}" (${e.message})`); });
+  const says = async (page: RecallPage, want: string) => {
+    try {
+      await page.waitForFunction((w) => document.querySelector("#says")!.textContent === w, { timeout: 10_000 }, want);
+    } catch (e: unknown) {
+      throw new Error(`the assistant never said "${want}"; it says "${await text(page, "#says")}" (${e instanceof Error ? e.message : String(e)})`, { cause: e });
+    }
+  };
 
   it.concurrent("should narrow the deck to what the learner asks for, and widen it again", async () => {
     // GIVEN the people deck and the microphone on
@@ -363,14 +381,14 @@ describe("speaking to the assistant", () => {
 
     // THEN the alumni are hidden: two cards, and the assistant says what it did
     await says(page, "Hiding alumni — 2 cards.");
-    expect(await status(page)).toMatch(/^2 cards/);
+    expect(await status(page)).toMatch(/^2 cards/u);
 
     // WHEN they ask for only the Iowa folks
     await hear(page, "recall only the Iowa folks");
 
     // THEN only Iowa's card is left, and the alumnus in Iowa who has no card is now reported as a gap
     await says(page, "Showing only loc:iowa — 1 card.");
-    expect(await status(page)).toMatch(/^1 card/);
+    expect(await status(page)).toMatch(/^1 card/u);
     expect(await text(page, "#gaps")).toContain("Nobody Special");
 
     // WHEN they ask to show everyone
@@ -378,7 +396,7 @@ describe("speaking to the assistant", () => {
 
     // THEN the whole deck is back
     await says(page, "Studying the whole deck — 3 cards.");
-    expect(await status(page)).toMatch(/^3 cards/);
+    expect(await status(page)).toMatch(/^3 cards/u);
   });
 
   it.concurrent("should report progress when asked", async () => {
@@ -415,7 +433,7 @@ describe("speaking to the assistant", () => {
 
     // THEN what was heard is shown, and the deck is unchanged
     expect(await heard(page)).toBe("“recall skip the alumni”");
-    expect(await status(page)).toMatch(/^3 cards/);
+    expect(await status(page)).toMatch(/^3 cards/u);
     expect(await text(page, "#says")).toBe("");
   });
 
@@ -428,7 +446,7 @@ describe("speaking to the assistant", () => {
 
     // THEN the assistant says it could not read that, and the deck is unchanged
     await says(page, "Could not read that: Error");
-    expect(await status(page)).toMatch(/^3 cards/);
+    expect(await status(page)).toMatch(/^3 cards/u);
   });
 
   it.concurrent("should say why there is no assistant when the browser has no model, or the device cannot run it", async () => {
@@ -525,7 +543,7 @@ describe("answering by voice", () => {
     await micOn(page);
 
     // WHEN the browser reports the permission was denied
-    await page.evaluate(() => (window as any).__sr.onerror({ error: "not-allowed" }));
+    await recognitionEvent(page, "error", { error: "not-allowed" });
 
     // THEN the learner is told how to fix it, and the button offers voice again
     expect(await heard(page)).toBe("Microphone blocked — allow it in the address bar, then click again.");
@@ -540,7 +558,7 @@ describe("answering by voice", () => {
     await micOn(page);
 
     // WHEN the browser reports there was no speech
-    await page.evaluate(() => (window as any).__sr.onerror({ error: "no-speech" }));
+    await recognitionEvent(page, "error", { error: "no-speech" });
 
     // THEN nothing is said, and the microphone is still on
     expect(await heard(page)).toBe("");
@@ -554,7 +572,7 @@ describe("answering by voice", () => {
     await micOn(page);
 
     // WHEN the browser reports a network error
-    await page.evaluate(() => (window as any).__sr.onerror({ error: "network" }));
+    await recognitionEvent(page, "error", { error: "network" });
 
     // THEN the learner is told which, and the microphone is off
     expect(await heard(page)).toBe("Microphone error: network");
@@ -566,14 +584,14 @@ describe("answering by voice", () => {
     const page = await open();
     await ready(page);
     await micOn(page);
-    await page.waitForFunction(() => (window as any).__srStarts === 1);
+    await page.waitForFunction(() => window.__srStarts === 1);
 
     // WHEN Chrome ends the session on its own
-    await page.evaluate(() => (window as any).__sr.onend());
+    await recognitionEvent(page, "end");
 
     // THEN the same recogniser is started again, and the microphone stays on
-    await page.waitForFunction(() => (window as any).__srStarts === 2, { timeout: 10_000 });
-    expect(await page.evaluate(() => (window as any).__srBuilt)).toBe(1);
+    await page.waitForFunction(() => window.__srStarts === 2, { timeout: 10_000 });
+    expect(await page.evaluate(() => window.__srBuilt)).toBe(1);
     expect(await page.$eval("#mic", (e) => e.getAttribute("aria-pressed"))).toBe("true");
   });
 
@@ -588,7 +606,7 @@ describe("answering by voice", () => {
 
     // THEN it is off, the session was stopped, and the hint is the typing one
     expect(await text(page, "#mic")).toBe("🎙 Answer by voice");
-    expect(await page.evaluate(() => (window as any).__srAborts)).toBe(1);
+    expect(await page.evaluate(() => window.__srAborts)).toBe(1);
     expect(await text(page, "#hint")).toContain("Type it and press Enter");
   });
 
@@ -614,7 +632,7 @@ describe("answering by voice", () => {
     // WHEN its session ends four times in a row before any audio (all within the half second the page allows a session to open in)
     await page.evaluate(() => {
       Date.now = () => 0;   // pin the clock: a loaded machine must not make "within half a second" untrue
-      for (let i = 0; i < 4; i++) (window as any).__sr.onend();
+      for (let i = 0; i < 4; i++) window.__sr!.dispatchEvent(new Event("end"));
     });
 
     // THEN the page stops restarting it and says to type instead
@@ -631,7 +649,7 @@ describe("answering by voice", () => {
     await micOn(page);
 
     // THEN after a few seconds the page says to check the input device
-    await page.waitForFunction(() => document.querySelector("#heard")!.textContent!.startsWith("Mic is open but hearing nothing"), { timeout: 25_000 });
+    await page.waitForFunction(() => document.querySelector("#heard")!.textContent.startsWith("Mic is open but hearing nothing"), { timeout: 25_000 });
     expect(await heard(page)).toBe("Mic is open but hearing nothing — check your input device, or just type.");
   }, 40_000);
 });
@@ -663,8 +681,7 @@ describe("syncing history", () => {
 
     // THEN a few seconds later the server is sent that review, and only it: not the older one it already has
     const sentGrade = () => page.server.posts.find((p) => p.events.some(([id]) => id === "d1::q-a"));
-    const start = Date.now();
-    while (!sentGrade() && Date.now() - start < 40_000) await wait(100);
+    await until(() => !!sentGrade(), 40_000, 100);
     expect(sentGrade()!.events.map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
   }, 70_000);
 
@@ -675,11 +692,11 @@ describe("syncing history", () => {
 
     // WHEN the page syncs
     await ready(page);
-    await synced(page, /pulled/);
+    await synced(page, /pulled/u);
 
     // THEN only the review it lacked is pulled, in the singular, and both cards now count as seen
     expect(await text(page, "#sync")).toBe("synced — pulled 1 review from another device");
-    expect(await status(page)).toMatch(/^5 cards · 2 seen/);
+    expect(await status(page)).toMatch(/^5 cards · 2 seen/u);
     expect((await savedLog(page)).map(([id]) => id)).toEqual(["d1::q-a", "d2::q-a"]);
   });
 
@@ -689,11 +706,11 @@ describe("syncing history", () => {
 
     // WHEN the page syncs
     await ready(page);
-    await synced(page, /pulled/);
+    await synced(page, /pulled/u);
 
     // THEN it says two, and the status counts them
     expect(await text(page, "#sync")).toBe("synced — pulled 2 reviews from another device");
-    expect(await status(page)).toMatch(/^5 cards · 2 seen/);
+    expect(await status(page)).toMatch(/^5 cards · 2 seen/u);
   });
 
   it.concurrent("should keep working when the server is down, and say the reviews are saved here", async () => {
@@ -702,7 +719,7 @@ describe("syncing history", () => {
 
     // WHEN the page loads
     await ready(page);
-    await synced(page, /offline/);
+    await synced(page, /offline/u);
 
     // THEN it says so, with why
     expect(await text(page, "#sync")).toBe("offline — reviews are saved here and will sync later (HTTP 503)");
@@ -725,7 +742,7 @@ describe("syncing history", () => {
 
     // THEN a fresh 32-digit code was made and used, and the address carries it
     const code = page.server.posts[0]!.code;
-    expect(code).toMatch(/^[0-9a-f]{32}$/);
+    expect(code).toMatch(/^[0-9a-f]{32}$/u);
     expect(await page.evaluate(() => location.hash)).toBe(`#s=${code}`);
   });
 
@@ -738,7 +755,7 @@ describe("syncing history", () => {
     await synced(page, "synced");
 
     // THEN the server was sent a fresh code, not the malformed one
-    expect(page.server.posts[0]!.code).toMatch(/^[0-9a-f]{32}$/);
+    expect(page.server.posts[0]!.code).toMatch(/^[0-9a-f]{32}$/u);
   });
 
   it.concurrent("should put the fresh code in the address when the link's code was malformed", async () => {
@@ -763,16 +780,14 @@ describe("syncing history", () => {
 
     // WHEN the browser comes back online
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
-    const start = Date.now();
-    while (page.server.posts.length === n && Date.now() - start < 10_000) await wait(50);
+    await until(() => page.server.posts.length !== n);
 
     // THEN it synced again
     expect(page.server.posts.length).toBe(n + 1);
 
     // WHEN the tab is shown again
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
-    const start2 = Date.now();
-    while (page.server.posts.length === n + 1 && Date.now() - start2 < 10_000) await wait(50);
+    await until(() => page.server.posts.length !== n + 1);
 
     // THEN it synced once more
     expect(page.server.posts.length).toBe(n + 2);
@@ -790,14 +805,14 @@ describe("syncing history", () => {
     await synced(page, "copied — this link carries your history, so keep it to yourself");
 
     // THEN the clipboard holds the app link with their code
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${app}#s=${code}`);
+    expect(await page.evaluate(async () => { const held = await navigator.clipboard.readText(); return held; })).toBe(`${app}#s=${code}`);
 
     // WHEN they copy the app link
     await page.click("#applink");
     await synced(page, "copied the plain app link — no history attached");
 
     // THEN the clipboard holds the link with no code
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(app);
+    expect(await page.evaluate(async () => { const held = await navigator.clipboard.readText(); return held; })).toBe(app);
   });
 });
 
@@ -813,9 +828,10 @@ describe("backing up progress", () => {
     await page.click("#export");
 
     // THEN the file holds the deck's id and the log the browser saved
-    const file = JSON.parse(await page.evaluate(() => (window as any).__blob.text()));
-    expect(file).toEqual({ v: 1, deckId: "demo", log: await savedLog(page) });
-    expect(file.log.map(([id, , r]: [string, number, number]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
+    const file: unknown = JSON.parse(await page.evaluate(async () => { const body = await window.__blob!.text(); return body; }));
+    const saved = await savedLog(page);
+    expect(file).toEqual({ v: 1, deckId: "demo", log: saved });
+    expect(saved.map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
   });
 
   it.concurrent("should merge an imported backup into the history, once, in time order", async () => {
@@ -826,14 +842,16 @@ describe("backing up progress", () => {
     const backup = writeJson("recall-demo-progress.json", { v: 1, deckId: "demo", log: [mine, theirs] });
 
     // WHEN the learner imports the backup, twice
-    for (let i = 0; i < 2; i++) {
+    const importBackup = async () => {
       const [chooser] = await Promise.all([page.waitForFileChooser(), page.click("#importBtn")]);
       await chooser.accept([backup]);
-      await page.waitForFunction((n) => document.querySelector("#status")!.textContent!.includes(`${n} seen`), {}, 2);
-    }
+      await page.waitForFunction((n) => document.querySelector("#status")!.textContent.includes(`${n} seen`), {}, 2);
+    };
+    await importBackup();
+    await importBackup();
 
     // THEN each review is in the history once, oldest first, and the status counts two cards seen
     expect(await savedLog(page)).toEqual([theirs, mine]);
-    expect(await status(page)).toMatch(/^5 cards · 2 seen/);
+    expect(await status(page)).toMatch(/^5 cards · 2 seen/u);
   });
 });
