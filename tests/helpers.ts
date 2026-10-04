@@ -227,15 +227,12 @@ export async function open(o: Options = {}): Promise<RecallPage> {
           localStorage.setItem("recall:demo:log", JSON.stringify(log));
         // an in-memory clipboard
         let held = "";
-        // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-ins for the clipboard API's promise-returning methods: nothing in them waits
         Object.defineProperty(navigator, "clipboard", {
           value: {
-            // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-ins for the clipboard API's promise-returning methods: nothing in them waits
             // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-ins for the clipboard API's promise-returning methods: nothing in them waits
             writeText: async (t: string) => {
               held = t;
             },
-            // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-ins for the clipboard API's promise-returning methods: nothing in them waits
             // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-ins for the clipboard API's promise-returning methods: nothing in them waits
             readText: async () => held,
           },
