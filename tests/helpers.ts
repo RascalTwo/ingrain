@@ -17,8 +17,6 @@ import type { HTTPRequest, Page } from "puppeteer-core";
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-// Types only: loading the `viz` global's declaration makes the lint run see it too (it checks each file on its own).
-import type { VizPage } from "/Users/jmilliken/Desktop/Desktop/Code/ai-setup/skills/viz/lib/testing/global";
 
 export const deferred = (): { promise: Promise<void>; release: () => void } => {
   let release!: () => void;
@@ -91,6 +89,7 @@ const bundleFsrs = async (): Promise<string> => {
   return built.outputs[0]!.text();
 };
 
+type VizPage = Page & { errors: string[] };
 export type RecallPage = VizPage & { server: Server; model: Model; requests: string[] };
 
 export interface Options {
