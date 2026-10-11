@@ -289,7 +289,6 @@ export async function open(o: Options = {}): Promise<RecallPage> {
         Reflect.set(window, "LanguageModel", {
           // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-in for the Prompt API's promise-returning availability(): nothing in it waits
           availability: async () => m.availability,
-          // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-in for the Prompt API's promise-returning create(): nothing in it waits
           create: async (opts: {
             monitor?: (m: {
               addEventListener: (type: string, cb: (e: { loaded: number }) => void) => void;
@@ -303,7 +302,6 @@ export async function open(o: Options = {}): Promise<RecallPage> {
                 },
               });
             return {
-              // oxlint-disable-next-line eslint/require-await, typescript/require-await -- stand-in for the Prompt API's promise-returning prompt(): nothing in it waits
               prompt: async (
                 input: string,
                 po: { responseConstraint: { properties: { tags: { items: { enum: string[] } } } } },
