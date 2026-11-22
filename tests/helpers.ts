@@ -18,7 +18,7 @@ import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { must } from "../must.js";
+import { must } from "@viz/kit";
 
 export const deferred = (): { promise: Promise<void>; release: () => void } => {
   let release!: () => void;

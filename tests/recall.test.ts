@@ -28,7 +28,7 @@ import {
   EASY,
   type RecallPage,
 } from "./helpers.ts";
-import { must } from "../must.js";
+import { must } from "@viz/kit";
 
 const Q = [
   "What holds the data in this format?",

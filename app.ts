@@ -7,7 +7,7 @@ import {
   type Card as FsrsCard,
   type Grade,
 } from "https://esm.sh/ts-fsrs@5.4.1";
-import { must } from "./must.js";
+import { must } from "@viz/kit";
 
 interface Template {
   id: string;
