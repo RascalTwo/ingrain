@@ -16,6 +16,7 @@
 import type { HTTPRequest, Page } from "puppeteer-core";
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 export const deferred = (): { promise: Promise<void>; release: () => void } => {
@@ -76,17 +77,21 @@ declare global {
 
 const SYNC = "https://hgvsjhchqskii5lqrhfp64hqom0dqhwb.lambda-url.us-east-1.on.aws/";
 const SKILL = "/Users/jmilliken/Desktop/Desktop/Code/ai-setup/skills/viz";
+// A viz has no node_modules: esbuild comes from the skill, which also holds the libraries it bundles.
+const { build } = createRequire(`${SKILL}/package.json`)("esbuild") as typeof import("esbuild");
 const BASE = new URL(process.env.VIZ_URL!.replace(/#.*$/u, ""));
 
 // ts-fsrs, bundled once per test file: the page imports it from esm.sh.
 let fsrs: Promise<string> | undefined;
 const bundleFsrs = async (): Promise<string> => {
-  const built = await Bun.build({
-    entrypoints: [Bun.resolveSync("ts-fsrs", SKILL)],
+  const built = await build({
+    stdin: { contents: 'export * from "ts-fsrs";', resolveDir: SKILL },
+    bundle: true,
+    write: false,
     format: "esm",
-    target: "browser",
+    platform: "browser",
   });
-  return built.outputs[0]!.text();
+  return built.outputFiles[0]!.text;
 };
 
 type VizPage = Page & { errors: string[] };

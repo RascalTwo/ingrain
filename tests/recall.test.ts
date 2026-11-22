@@ -2,7 +2,7 @@
 // back later; bring their own deck; let their history follow them between devices. The silent failures: an answer
 // judged right that is another card's, a review that is not saved or is counted twice, a card served out of
 // order, a voice command that grades the next card, and history that does not sync and says it did.
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect } from "vitest";
 import {
   open,
   ready,
