@@ -7,6 +7,7 @@ import {
   type Card as FsrsCard,
   type Grade,
 } from "https://esm.sh/ts-fsrs@5.4.1";
+import { must } from "./must.js";
 
 interface Template {
   id: string;
@@ -233,15 +234,15 @@ const buildCards = (d: Deck): CardItem[] =>
   );
 
 const esc = (s: unknown) =>
-  String(s).replaceAll(
-    /[&<>"']/gu,
-    (c) =>
+  String(s).replaceAll(/[&<>"']/gu, (c) =>
+    must(
       (
-        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }) as Record<
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<
           string,
           string
         >
-      )[c]!,
+      )[c],
+    ),
   );
 
 /** Templates are HTML authored by the deck (trusted); field values are escaped,
@@ -291,8 +292,8 @@ function pickNext() {
   const state = replay();
   const now = Date.now();
   const due = cards
-    .filter((c) => state.has(c.id) && state.get(c.id)!.due.getTime() <= now)
-    .toSorted((a, b) => +state.get(a.id)!.due - +state.get(b.id)!.due);
+    .filter((c) => state.has(c.id) && must(state.get(c.id)).due.getTime() <= now)
+    .toSorted((a, b) => +must(state.get(a.id)).due - +must(state.get(b.id)).due);
   if (due.length > 0) return due[0];
 
   const fresh = cards.filter((c) => !state.has(c.id)).toSorted((a, b) => b.weight - a.weight);
@@ -315,15 +316,19 @@ const norm = (s: string) =>
 function distance(a: string, b: string) {
   const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
-    let corner = prev[0]!;
+    let corner = must(prev[0]);
     prev[0] = i;
     for (let j = 1; j <= b.length; j++) {
-      const t = prev[j]!;
-      prev[j] = Math.min(prev[j]! + 1, prev[j - 1]! + 1, corner + (a[i - 1] === b[j - 1] ? 0 : 1));
+      const t = must(prev[j]);
+      prev[j] = Math.min(
+        must(prev[j]) + 1,
+        must(prev[j - 1]) + 1,
+        corner + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
       corner = t;
     }
   }
-  return prev[b.length]!;
+  return must(prev[b.length]);
 }
 
 /**
@@ -386,7 +391,7 @@ function show(card: CardItem) {
 function reveal(said: string) {
   if (revealed) return;
   revealed = true;
-  const want = current!.note.fields[current!.tpl.answerField] ?? "";
+  const want = must(current).note.fields[must(current).tpl.answerField] ?? "";
   const right = judge(said, want, candidates);
   $("#back").classList.remove("hidden");
   $("#answer").classList.add("hidden");
@@ -414,7 +419,7 @@ function reveal(said: string) {
 }
 
 function grade(rating: Grade) {
-  log.push([current!.id, Date.now(), rating]);
+  log.push([must(current).id, Date.now(), rating]);
   saveLog();
   syncSoon();
   drawBuckets();
@@ -438,7 +443,9 @@ function done() {
 function refreshStatus() {
   const state = replay();
   const now = Date.now();
-  const due = cards.filter((c) => state.has(c.id) && state.get(c.id)!.due.getTime() <= now).length;
+  const due = cards.filter(
+    (c) => state.has(c.id) && must(state.get(c.id)).due.getTime() <= now,
+  ).length;
   const seen = state.size;
   $("#status").textContent =
     `${cards.length} cards · ${seen} seen · ${due} due now · ${introducedToday()} new today`;
@@ -448,22 +455,22 @@ function refreshStatus() {
 const BUCKETS: [string, (s: FsrsCard | undefined) => unknown][] = [
   ["never seen", (s) => !s],
   ["learning", (s) => s && s.state !== State.Review],
-  ["< 1 day", (s) => s!.scheduled_days < 1],
-  ["1–7 days", (s) => s!.scheduled_days < 7],
-  ["1–4 weeks", (s) => s!.scheduled_days < 30],
-  ["1–6 months", (s) => s!.scheduled_days < 180],
+  ["< 1 day", (s) => must(s).scheduled_days < 1],
+  ["1–7 days", (s) => must(s).scheduled_days < 7],
+  ["1–4 weeks", (s) => must(s).scheduled_days < 30],
+  ["1–6 months", (s) => must(s).scheduled_days < 180],
   ["6 months +", () => true],
 ];
 
 function bucketOf(state: FsrsCard | undefined) {
-  for (let i = 0; i < BUCKETS.length; i++) if (BUCKETS[i]![1](state)) return i;
+  for (let i = 0; i < BUCKETS.length; i++) if (must(BUCKETS[i])[1](state)) return i;
   return BUCKETS.length - 1;
 }
 
 function drawBuckets() {
   const state = replay();
   const groups = BUCKETS.map((): CardItem[] => []);
-  for (const c of cards) groups[bucketOf(state.get(c.id))]!.push(c);
+  for (const c of cards) must(groups[bucketOf(state.get(c.id))]).push(c);
   const max = Math.max(1, ...groups.map((g) => g.length));
 
   $("#buckets").innerHTML = "";
@@ -472,17 +479,19 @@ function drawBuckets() {
     btn.textContent = label;
     btn.addEventListener("click", () => {
       $("#peek").textContent =
-        groups[i]!.length > 0
-          ? groups[i]!.map((c) => c.note.fields[c.tpl.answerField] ?? c.id).join(" · ")
+        must(groups[i]).length > 0
+          ? must(groups[i])
+              .map((c) => c.note.fields[c.tpl.answerField] ?? c.id)
+              .join(" · ")
           : "(empty)";
     });
     const bar = document.createElement("div");
     bar.className = "bucket-bar";
-    bar.style.width = `${(groups[i]!.length / max) * 100}%`;
+    bar.style.width = `${(must(groups[i]).length / max) * 100}%`;
     bar.dataset["vizId"] = `bucket-${i}`;
-    bar.dataset["label"] = `${groups[i]!.length} cards ${label}`;
+    bar.dataset["label"] = `${must(groups[i]).length} cards ${label}`;
     const n = document.createElement("span");
-    n.textContent = String(groups[i]!.length);
+    n.textContent = String(must(groups[i]).length);
     $("#buckets").append(btn, bar, n);
   });
 }
@@ -561,7 +570,7 @@ function handleSpeech(said: string, settled: boolean) {
   // mid-answer — that asymmetry is the whole reason answers need "lock it in".
   const wake = said.match(WAKE);
   if (wake) {
-    const utterance = said.slice(wake.index! + wake[0].length).trim();
+    const utterance = said.slice(must(wake.index) + wake[0].length).trim();
     $("#heard").textContent = `\u201C${said.trim()}\u201D`;
     if (settled && utterance) {
       resetSpeech();
@@ -595,14 +604,14 @@ function handleSpeech(said: string, settled: boolean) {
     .find((w) => w in COMMANDS);
   if (word) {
     resetSpeech();
-    grade(COMMANDS[word]!);
+    grade(must(COMMANDS[word]));
   }
 }
 
 function build() {
   // One instance, reused across restarts. Building a fresh one per restart is
   // what let a failure compound into hundreds of thousands of sessions.
-  const r = new SR!();
+  const r = new (must(SR))();
   r.continuous = true; // keep listening; no push-to-talk
   r.interimResults = true; // act on partials, mid-sentence
   r.lang = "en-US";
@@ -624,7 +633,7 @@ function build() {
     inFlightEnd = e.results.length;
     const chunk = [...e.results].slice(speechFrom);
     handleSpeech(
-      chunk.map((x) => x[0]!.transcript).join(" "),
+      chunk.map((x) => must(x[0]).transcript).join(" "),
       chunk.some((x) => x.isFinal),
     );
   });
@@ -949,7 +958,7 @@ function applyFilter() {
       ? allCards
       : allCards.filter((c) => {
           const hit = t.some((tag) => c.note.tags?.includes(tag));
-          return filter!.mode === "except" ? !hit : hit;
+          return must(filter).mode === "except" ? !hit : hit;
         });
   if (cards.length === 0) cards = allCards; // never strand the user with an empty deck
 
@@ -973,7 +982,7 @@ function inFilter(note: Note) {
   const t = filter?.tags ?? [];
   if (t.length === 0) return true;
   const hit = t.some((tag) => note.tags?.includes(tag));
-  return filter!.mode === "except" ? !hit : hit;
+  return must(filter).mode === "except" ? !hit : hit;
 }
 
 // ─── wiring ──────────────────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { must } from "../must.js";
 
 export const deferred = (): { promise: Promise<void>; release: () => void } => {
   let release!: () => void;
@@ -78,8 +79,9 @@ declare global {
 const SYNC = "https://hgvsjhchqskii5lqrhfp64hqom0dqhwb.lambda-url.us-east-1.on.aws/";
 const SKILL = "/Users/jmilliken/Desktop/Desktop/Code/ai-setup/skills/viz";
 // A viz has no node_modules: esbuild comes from the skill, which also holds the libraries it bundles.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- require() is untyped; the module is esbuild, and its own types describe it
 const { build } = createRequire(`${SKILL}/package.json`)("esbuild") as typeof import("esbuild");
-const BASE = new URL(process.env.VIZ_URL!.replace(/#.*$/u, ""));
+const BASE = new URL(must(process.env.VIZ_URL).replace(/#.*$/u, ""));
 
 // ts-fsrs, bundled once per test file: the page imports it from esm.sh.
 let fsrs: Promise<string> | undefined;
@@ -91,7 +93,7 @@ const bundleFsrs = async (): Promise<string> => {
     format: "esm",
     platform: "browser",
   });
-  return built.outputFiles[0]!.text;
+  return must(built.outputFiles[0]).text;
 };
 
 type VizPage = Page & { errors: string[] };
@@ -379,7 +381,7 @@ export const ratings = async (page: Page): Promise<(readonly [string | null, boo
 export async function answer(page: Page, said: string): Promise<void> {
   await page.type("#answer", said);
   await page.keyboard.press("Enter");
-  await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden"));
+  await page.waitForFunction(() => !document.querySelector("#back")?.classList.contains("hidden"));
 }
 /** Grade the revealed card with the button of that name, and wait for the next card (or the end). */
 export async function grade(page: Page, label: "Again" | "Hard" | "Good" | "Easy"): Promise<void> {
@@ -387,12 +389,13 @@ export async function grade(page: Page, label: "Again" | "Hard" | "Good" | "Easy
   await page.evaluate(
     (l) =>
       [...document.querySelectorAll<HTMLButtonElement>("#rating button")]
-        .find((b) => b.textContent === l)!
-        .click(),
+        .find((b) => b.textContent === l)
+        ?.click(),
     label,
   );
   await page.waitForFunction(
-    (b) => document.querySelector("#front")!.textContent.replaceAll(/\s+/gu, " ").trim() !== b,
+    (b) =>
+      (document.querySelector("#front")?.textContent ?? "").replaceAll(/\s+/gu, " ").trim() !== b,
     {},
     before,
   );
@@ -409,7 +412,7 @@ export const buckets = async (page: Page): Promise<Record<string, number>> => {
     Object.fromEntries(
       bs.map((b): [string, number] => [
         b.textContent ?? "",
-        Number(b.nextElementSibling!.nextElementSibling!.textContent),
+        Number(b.nextElementSibling?.nextElementSibling?.textContent),
       ]),
     ),
   );
@@ -423,7 +426,7 @@ export const hear = async (page: Page, said: string, isFinal = true): Promise<vo
   await page.evaluate(
     (s, f) => {
       window.__heard.push(Object.assign([{ transcript: s }], { isFinal: f }));
-      window.__sr!.dispatchEvent(
+      window.__sr?.dispatchEvent(
         Object.assign(new Event("result"), { results: [...window.__heard] }),
       );
     },
@@ -439,7 +442,7 @@ export const recognitionEvent = async (
 ): Promise<void> => {
   await page.evaluate(
     (t, p) => {
-      window.__sr!.dispatchEvent(Object.assign(new Event(t), p));
+      window.__sr?.dispatchEvent(Object.assign(new Event(t), p));
     },
     type,
     props,
@@ -448,7 +451,7 @@ export const recognitionEvent = async (
 export async function micOn(page: Page): Promise<void> {
   await page.click("#mic");
   await page.waitForFunction(
-    () => !!window.__sr && document.querySelector("#mic")!.getAttribute("aria-pressed") === "true",
+    () => !!window.__sr && document.querySelector("#mic")?.getAttribute("aria-pressed") === "true",
   );
 }
 export const heard = async (page: Page): Promise<string> => {
@@ -473,9 +476,9 @@ export async function loadDeckFile(
 ): Promise<void> {
   const file = writeJson(name, deck);
   const input = await page.$("input#file");
-  await input!.uploadFile(file);
+  await must(input).uploadFile(file);
   await page.waitForFunction(
-    (n) => document.querySelector("#recents")!.textContent.includes(n),
+    (n) => document.querySelector("#recents")?.textContent.includes(n),
     {},
     deck.name,
   );

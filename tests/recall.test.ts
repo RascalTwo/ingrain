@@ -28,6 +28,7 @@ import {
   EASY,
   type RecallPage,
 } from "./helpers.ts";
+import { must } from "../must.js";
 
 const Q = [
   "What holds the data in this format?",
@@ -52,7 +53,7 @@ const until = async (done: () => boolean, ms = 10_000, every = 50) => {
 /** Wait for the sync line to say something other than "syncing…". */
 const synced = async (page: RecallPage, want: RegExp | string) => {
   await page.waitForFunction(
-    (w) => new RegExp(w, "u").test(document.querySelector("#sync")!.textContent),
+    (w) => new RegExp(w, "u").test(document.querySelector("#sync")?.textContent ?? ""),
     { timeout: 10_000 },
     want instanceof RegExp ? want.source : want.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
   );
@@ -60,7 +61,7 @@ const synced = async (page: RecallPage, want: RegExp | string) => {
 /** Reveal the card by pressing Enter on an empty box, as a learner who gives up does. */
 const giveUp = async (page: RecallPage) => {
   await page.keyboard.press("Enter");
-  await page.waitForFunction(() => !document.querySelector("#back")!.classList.contains("hidden"));
+  await page.waitForFunction(() => !document.querySelector("#back")?.classList.contains("hidden"));
 };
 
 describe("the demo deck", () => {
@@ -78,7 +79,7 @@ describe("the demo deck", () => {
     await viz.then(
       'the heaviest card comes first, nothing has been seen, and the deck is on the "studied before" line',
       async () => {
-        expect(await prompt(page)).toBe(Q[0]!);
+        expect(await prompt(page)).toBe(must(Q[0]));
         expect(await status(page)).toBe("5 cards · 0 seen · 0 due now · 0 new today");
         expect(await buckets(page)).toEqual({
           "never seen": 5,
@@ -212,11 +213,11 @@ describe("the demo deck", () => {
     await viz.then(
       'the next card is shown, the status counts one seen and one new today, the review is saved in the browser for that card with that rating, and the card moved out of "never seen" into "learning"',
       async () => {
-        expect(await prompt(page)).toBe(Q[1]!);
+        expect(await prompt(page)).toBe(must(Q[1]));
         expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
         const log = await savedLog(page);
         expect(log.map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
-        expect(Math.abs(log[0]![1] - Date.now())).toBeLessThan(60_000);
+        expect(Math.abs(must(log[0])[1] - Date.now())).toBeLessThan(60_000);
         expect(await buckets(page)).toMatchObject({ "never seen": 4, learning: 1 });
       },
     );
@@ -230,7 +231,7 @@ describe("the demo deck", () => {
       "the history is still there: one seen, and the graded card is not served again",
       async () => {
         expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
-        expect(await prompt(page)).toBe(Q[1]!);
+        expect(await prompt(page)).toBe(must(Q[1]));
       },
     );
   });
@@ -304,7 +305,7 @@ describe("the demo deck", () => {
     await viz.then(
       "the most overdue (card 4) leads, though card 1 is heavier and unseen",
       async () => {
-        expect(await prompt(page)).toBe(Q[3]!);
+        expect(await prompt(page)).toBe(must(Q[3]));
         expect(await status(page)).toBe("5 cards · 2 seen · 2 due now · 0 new today");
       },
     );
@@ -315,7 +316,7 @@ describe("the demo deck", () => {
     });
 
     await viz.then("the next most overdue (card 3) comes next", async () => {
-      expect(await prompt(page)).toBe(Q[2]!);
+      expect(await prompt(page)).toBe(must(Q[2]));
     });
   });
 
@@ -331,8 +332,8 @@ describe("the demo deck", () => {
     await viz.when('the learner clicks "never seen"', async () => {
       await page.evaluate(() =>
         [...document.querySelectorAll<HTMLButtonElement>("#buckets > button")]
-          .find((b) => b.textContent === "never seen")!
-          .click(),
+          .find((b) => b.textContent === "never seen")
+          ?.click(),
       );
     });
 
@@ -345,8 +346,8 @@ describe("the demo deck", () => {
     await viz.when("they click an empty bucket", async () => {
       await page.evaluate(() =>
         [...document.querySelectorAll<HTMLButtonElement>("#buckets > button")]
-          .find((b) => b.textContent === "6 months +")!
-          .click(),
+          .find((b) => b.textContent === "6 months +")
+          ?.click(),
       );
     });
 
@@ -403,7 +404,7 @@ describe("bringing a deck", () => {
         await ready(p);
         await answer(p, "Structured fields");
         await grade(p, "Good");
-        await p.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", {
+        await p.waitForFunction(() => document.querySelector("#sync")?.textContent === "synced", {
           timeout: 15_000,
         });
         const posted = p.server.posts.length;
@@ -425,7 +426,7 @@ describe("bringing a deck", () => {
     await viz.when("they go back to the demo", async () => {
       await page.click("#demoBtn");
       await page.waitForFunction(() =>
-        document.querySelector("#status")!.textContent.startsWith("5 cards"),
+        document.querySelector("#status")?.textContent.startsWith("5 cards"),
       );
     });
 
@@ -454,7 +455,7 @@ describe("bringing a deck", () => {
     await viz.when("the learner opens another deck, and then the server answers", async () => {
       await loadDeckFile(page, PEOPLE);
       gate.release();
-      await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", {
+      await page.waitForFunction(() => document.querySelector("#sync")?.textContent === "synced", {
         timeout: 15_000,
       });
       await wait(500);
@@ -468,7 +469,7 @@ describe("bringing a deck", () => {
     await viz.when("they go back to the demo", async () => {
       await page.click("#demoBtn");
       await page.waitForFunction(() =>
-        document.querySelector("#status")!.textContent.startsWith("5 cards"),
+        document.querySelector("#status")?.textContent.startsWith("5 cards"),
       );
     });
 
@@ -496,10 +497,10 @@ describe("bringing a deck", () => {
     await viz.when("the learner goes back to the demo, and then the server answers", async () => {
       await page.click("#demoBtn");
       await page.waitForFunction(() =>
-        document.querySelector("#status")!.textContent.startsWith("5 cards"),
+        document.querySelector("#status")?.textContent.startsWith("5 cards"),
       );
       gate.release();
-      await page.waitForFunction(() => document.querySelector("#sync")!.textContent === "synced", {
+      await page.waitForFunction(() => document.querySelector("#sync")?.textContent === "synced", {
         timeout: 15_000,
       });
     });
@@ -613,7 +614,7 @@ describe("speaking to the assistant", () => {
   const says = async (page: RecallPage, want: string) => {
     try {
       await page.waitForFunction(
-        (w) => document.querySelector("#says")!.textContent === w,
+        (w) => document.querySelector("#says")?.textContent === w,
         { timeout: 10_000 },
         want,
       );
@@ -805,7 +806,7 @@ describe("answering by voice", () => {
 
     await viz.then("it is judged, and the hint says to grade by voice", async () => {
       await page.waitForFunction(
-        () => !document.querySelector("#back")!.classList.contains("hidden"),
+        () => !document.querySelector("#back")?.classList.contains("hidden"),
       );
       expect(await verdict(page)).toEqual({ text: "✓ correct", kind: "right" });
       expect(await text(page, "#hint")).toContain("Now say Again, Hard, Good or Easy.");
@@ -819,9 +820,9 @@ describe("answering by voice", () => {
       "the card was graded Good, and the next card is face down with no verdict: the words did not bleed onto it",
       async () => {
         await page.waitForFunction(
-          (q) => document.querySelector("#front .prompt")!.textContent !== q,
+          (q) => document.querySelector("#front .prompt")?.textContent !== q,
           {},
-          Q[0]!,
+          must(Q[0]),
         );
         expect((await savedLog(page)).map(([, , r]) => r)).toEqual([GOOD]);
         expect(await page.$eval("#back", (e) => e.classList.contains("hidden"))).toBe(true);
@@ -844,7 +845,7 @@ describe("answering by voice", () => {
 
     await viz.then("the answer is shown with no verdict, and Again is suggested", async () => {
       await page.waitForFunction(
-        () => !document.querySelector("#back")!.classList.contains("hidden"),
+        () => !document.querySelector("#back")?.classList.contains("hidden"),
       );
       expect(await verdict(page)).toEqual({ text: "", kind: "" });
       expect((await ratings(page)).find(([, on]) => on)?.[0]).toBe("Again");
@@ -865,7 +866,7 @@ describe("answering by voice", () => {
 
     await viz.then("it is wrong, quoting what they said without the commit phrase", async () => {
       await page.waitForFunction(
-        () => !document.querySelector("#back")!.classList.contains("hidden"),
+        () => !document.querySelector("#back")?.classList.contains("hidden"),
       );
       expect(await verdict(page)).toEqual({ text: "✗ you said “this browser”", kind: "wrong" });
     });
@@ -1009,7 +1010,7 @@ describe("answering by voice", () => {
       async () => {
         await page.evaluate(() => {
           Date.now = () => 0; // pin the clock: a loaded machine must not make "within half a second" untrue
-          for (let i = 0; i < 4; i++) window.__sr!.dispatchEvent(new Event("end"));
+          for (let i = 0; i < 4; i++) window.__sr?.dispatchEvent(new Event("end"));
         });
       },
     );
@@ -1037,8 +1038,8 @@ describe("answering by voice", () => {
       await page.waitForFunction(
         () =>
           document
-            .querySelector("#heard")!
-            .textContent.startsWith("Mic is open but hearing nothing"),
+            .querySelector("#heard")
+            ?.textContent.startsWith("Mic is open but hearing nothing"),
         { timeout: 25_000 },
       );
       expect(await heard(page)).toBe(
@@ -1093,7 +1094,7 @@ describe("syncing history", () => {
         const sentGrade = () =>
           page.server.posts.find((p) => p.events.some(([id]) => id === "d1::q-a"));
         await until(() => !!sentGrade(), 40_000, 100);
-        expect(sentGrade()!.events.map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
+        expect(must(sentGrade()).events.map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
       },
     );
   }, 70_000);
@@ -1106,7 +1107,7 @@ describe("syncing history", () => {
           ["d1::q-a", daysAgo(3), GOOD],
           ["d2::q-a", daysAgo(2), GOOD],
         ];
-        const p = await open({ log: [both[0]!], remote: both });
+        const p = await open({ log: [must(both[0])], remote: both });
         return p;
       },
     );
@@ -1192,7 +1193,7 @@ describe("syncing history", () => {
     await viz.then(
       "a fresh 32-digit code was made and used, and the address carries it",
       async () => {
-        const code = page.server.posts[0]!.code;
+        const code = must(page.server.posts[0]).code;
         expect(code).toMatch(/^[0-9a-f]{32}$/u);
         expect(await page.evaluate(() => location.hash)).toBe(`#s=${code}`);
       },
@@ -1211,7 +1212,7 @@ describe("syncing history", () => {
     });
 
     await viz.then("the server was sent a fresh code, not the malformed one", () => {
-      expect(page.server.posts[0]!.code).toMatch(/^[0-9a-f]{32}$/u);
+      expect(must(page.server.posts[0]).code).toMatch(/^[0-9a-f]{32}$/u);
     });
   });
 
@@ -1229,7 +1230,7 @@ describe("syncing history", () => {
     await viz.then(
       "the address carries the fresh code that was used, so a bookmark names the identity",
       async () => {
-        const code = page.server.posts[0]!.code;
+        const code = must(page.server.posts[0]).code;
         expect(await page.evaluate(() => location.hash)).toBe(`#s=${code}`);
       },
     );
@@ -1320,8 +1321,8 @@ describe("backing up progress", () => {
     await viz.then("the file holds the deck's id and the log the browser saved", async () => {
       const file: unknown = JSON.parse(
         await page.evaluate(async () => {
-          const body = await window.__blob!.text();
-          return body;
+          const body = await window.__blob?.text();
+          return body ?? "";
         }),
       );
       const saved = await savedLog(page);
@@ -1352,7 +1353,7 @@ describe("backing up progress", () => {
         const [chooser] = await Promise.all([page.waitForFileChooser(), page.click("#importBtn")]);
         await chooser.accept([backup]);
         await page.waitForFunction(
-          (n) => document.querySelector("#status")!.textContent.includes(`${n} seen`),
+          (n) => document.querySelector("#status")?.textContent.includes(`${n} seen`),
           {},
           2,
         );
