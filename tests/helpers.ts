@@ -65,6 +65,7 @@ interface FakeRecognition extends EventTarget {
 type Utterance = { transcript: string }[] & { isFinal: boolean };
 declare global {
   interface Window {
+    __syncUrl?: string;
     __sr?: FakeRecognition;
     __srBuilt?: number;
     __srStarts?: number;
@@ -76,7 +77,7 @@ declare global {
   }
 }
 
-const SYNC = "https://hgvsjhchqskii5lqrhfp64hqom0dqhwb.lambda-url.us-east-1.on.aws/";
+const SYNC = "https://sync.test/";
 const SKILL = "/Users/jmilliken/Desktop/Desktop/Code/ai-setup/skills/viz";
 // A viz has no node_modules: esbuild comes from the skill, which also holds the libraries it bundles.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- require() is untyped; the module is esbuild, and its own types describe it
@@ -106,6 +107,8 @@ export interface Options {
   remote?: LogEvent[];
   code?: string;
   down?: boolean;
+  /** the page has no sync endpoint at all (browser-only) */
+  noSync?: boolean;
   /** Chrome has no speech recognition */
   noSpeech?: boolean;
   /** a speech session that opens but never hears anything (wrong input device) */
@@ -227,6 +230,10 @@ export async function open(o: Options = {}): Promise<DrillPage> {
           ),
         );
       });
+      if (!o.noSync)
+        await p.evaluateOnNewDocument((url) => {
+          window.__syncUrl = url;
+        }, SYNC);
       await p.evaluateOnNewDocument((log) => {
         // the log the browser already holds: set once, so a reload keeps what the page wrote since
         if (log && !localStorage.getItem("recall:demo:log"))

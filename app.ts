@@ -79,6 +79,8 @@ declare global {
   interface Window {
     SpeechRecognition?: new () => SpeechRecognition;
     webkitSpeechRecognition?: new () => SpeechRecognition;
+    /** The sync endpoint. Unset → browser-only; tests set it to their fake server. */
+    __syncUrl?: string;
   }
 }
 
@@ -808,7 +810,11 @@ function toggleMic() {
 // guarding that with a shared link is not good enough, and doing it properly
 // would need the identity provider this whole design avoids. Load the file once
 // per device; your history is already there when you do.
-const SYNC_URL = "https://hgvsjhchqskii5lqrhfp64hqom0dqhwb.lambda-url.us-east-1.on.aws/";
+//
+// No endpoint since 2026-12-06: the backend left Source Allies' AWS and has not
+// landed on its new home yet, so the page is browser-only (Export/Import still
+// move history). The code stays for the next backend.
+const SYNC_URL = window.__syncUrl ?? "";
 
 function syncCode() {
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("s");
@@ -839,7 +845,7 @@ let syncTimer: ReturnType<typeof setTimeout> | undefined;
  * losing a review.
  */
 async function syncNow() {
-  if (!deck) return;
+  if (!deck || !SYNC_URL) return;
   const asked = deck;
   const mark = Number(localStorage.getItem(`recall:${asked.id}:synced`) ?? 0);
   const fresh = log.filter((e) => e[1] > mark);
@@ -1122,6 +1128,7 @@ addEventListener("visibilitychange", () => {
   if (!document.hidden) fire(syncNow());
 });
 
+$("#mylink").hidden = !SYNC_URL; // a sync link with nowhere to sync is a promise the page can't keep
 $("#mylink").addEventListener("click", () => {
   fire(
     navigator.clipboard
