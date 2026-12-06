@@ -16,12 +16,16 @@ interface Template {
   back: string;
   answerField: string;
   requires: string[];
+  /** A pick card: instead of typing, choose the note whose `pick` field (an image URL) is right. */
+  pick?: string;
 }
 interface Note {
   id: string;
   weight?: number;
   tags?: string[];
   fields: Record<string, string>;
+  /** Note ids that are easy to confuse with this one, best first: a pick card's wrong options. */
+  similar?: string[];
 }
 interface Deck {
   id: string;
@@ -103,13 +107,15 @@ const isStrArr = (v: unknown): v is string[] =>
 const isTemplate = (v: unknown): v is Template =>
   isObj(v) &&
   ["id", "name", "front", "back", "answerField"].every((k) => typeof v[k] === "string") &&
-  isStrArr(v["requires"]);
+  isStrArr(v["requires"]) &&
+  (v["pick"] === undefined || typeof v["pick"] === "string");
 const isNote = (v: unknown): v is Note =>
   isObj(v) &&
   typeof v["id"] === "string" &&
   isObj(v["fields"]) &&
   (v["weight"] === undefined || typeof v["weight"] === "number") &&
-  (v["tags"] === undefined || isStrArr(v["tags"]));
+  (v["tags"] === undefined || isStrArr(v["tags"])) &&
+  (v["similar"] === undefined || isStrArr(v["similar"]));
 const isDeck = (v: unknown): v is Deck =>
   isObj(v) &&
   typeof v["id"] === "string" &&
@@ -219,6 +225,7 @@ const DEMO: Deck = {
   ],
 };
 
+let choices: Note[] = []; // a pick card's options, in the order shown
 let deck: Deck,
   cards: CardItem[],
   current: CardItem | null,
@@ -377,26 +384,76 @@ function show(card: CardItem) {
   $("#front").innerHTML = render(card.tpl.front, card.note.fields);
   $("#back").innerHTML = render(card.tpl.back, card.note.fields);
   $("#back").classList.add("hidden");
+  choices = card.tpl.pick ? pickChoices(card.note, card.tpl.pick) : [];
+  if (card.tpl.pick) $("#front").append(choiceGrid(card.tpl.pick));
   $("#verdict").textContent = "";
   $("#verdict").className = "verdict";
   $input("#answer").value = "";
   $("#heard").textContent = "";
   $("#rating").innerHTML = "";
-  $("#answer").classList.remove("hidden");
-  $("#answer").focus();
+  $("#answer").classList.toggle("hidden", choices.length > 0);
+  if (choices.length === 0) $("#answer").focus();
   hint();
   refreshStatus();
 }
 
-function reveal(said: string) {
+// ─── pick cards: choose the right one of four ───────────────────────────────
+const CHOICES = 4;
+
+/** The right note plus wrong ones: the note's `similar` list first, then random,
+ *  all from the cards in play, so a filtered deck never offers someone filtered out. */
+function pickChoices(note: Note, field: string): Note[] {
+  const pool = new Map(
+    cards
+      .filter((c) => c.note.fields[field] && c.note.id !== note.id)
+      .map((c) => [c.note.id, c.note]),
+  );
+  const wrong = (note.similar ?? []).flatMap((id) => pool.get(id) ?? []).slice(0, CHOICES - 1);
+  const rest = [...pool.values()]
+    .filter((n) => !wrong.includes(n))
+    .toSorted(() => Math.random() - 0.5);
+  return [note, ...wrong, ...rest].slice(0, CHOICES).toSorted(() => Math.random() - 0.5);
+}
+
+function choiceGrid(field: string) {
+  const grid = document.createElement("div");
+  grid.className = "choices";
+  choices.forEach((n, i) => {
+    const b = document.createElement("button");
+    b.className = "choice";
+    b.dataset["vizId"] = `choice-${i + 1}`;
+    b.dataset["label"] = `Choose option ${i + 1}`;
+    b.innerHTML = `<img class="portrait" src="${esc(n.fields[field] ?? "")}" alt="Option ${i + 1}"><kbd>${i + 1}</kbd>`;
+    b.addEventListener("click", () => choose(i));
+    grid.append(b);
+  });
+  return grid;
+}
+
+function choose(i: number) {
+  const picked = choices[i];
+  if (revealed || !current || !picked) return;
+  document.querySelectorAll(".choice").forEach((b, j) => {
+    b.classList.toggle("right", choices[j]?.id === must(current).note.id);
+    b.classList.toggle("wrong", j === i && picked.id !== must(current).note.id);
+  });
+  const label = (picked.fields[must(current).tpl.answerField] ?? "").trim();
+  reveal(label, picked.id === current.note.id);
+}
+
+function reveal(said: string, picked?: boolean) {
   if (revealed) return;
   revealed = true;
   const want = must(current).note.fields[must(current).tpl.answerField] ?? "";
-  const right = judge(said, want, candidates);
+  const right = picked ?? judge(said, want, candidates);
   $("#back").classList.remove("hidden");
   $("#answer").classList.add("hidden");
   if (said.trim()) {
-    $("#verdict").textContent = right ? "✓ correct" : `✗ you said “${said.trim()}”`;
+    $("#verdict").textContent = right
+      ? "✓ correct"
+      : picked === undefined
+        ? `✗ you said “${said.trim()}”`
+        : `✗ that was ${said.trim()}`;
     $("#verdict").className = `verdict ${right ? "right" : "wrong"}`;
   }
   // Auto-graded, but never silently — every rating stays one click (or word) away.
@@ -505,9 +562,13 @@ function hint() {
     return;
   }
   $("#hint").innerHTML = !revealed
-    ? listening
-      ? "Say the answer, then <kbd>lock it in</kbd>. Take your time \u2014 pausing does nothing. Stuck? Say <kbd>I don't know</kbd>."
-      : "Type it and press <kbd>Enter</kbd>, or press <kbd>Enter</kbd> alone to give up."
+    ? choices.length > 0
+      ? listening
+        ? "Say <kbd>one</kbd> to <kbd>four</kbd>, left to right. Stuck? Say <kbd>I don't know</kbd>."
+        : "Click a face, or press <kbd>1</kbd>\u2013<kbd>4</kbd>."
+      : listening
+        ? "Say the answer, then <kbd>lock it in</kbd>. Take your time \u2014 pausing does nothing. Stuck? Say <kbd>I don't know</kbd>."
+        : "Type it and press <kbd>Enter</kbd>, or press <kbd>Enter</kbd> alone to give up."
     : listening
       ? "Now say <kbd>Again</kbd>, <kbd>Hard</kbd>, <kbd>Good</kbd> or <kbd>Easy</kbd>."
       : "How hard was that? Pick one \u2014 the highlighted button is the suggestion.";
@@ -581,6 +642,20 @@ function handleSpeech(said: string, settled: boolean) {
   }
   if (!current) return;
 
+  if (!revealed && choices.length > 0) {
+    // A pick needs one word, not a commit phrase: the number is the whole answer.
+    $("#heard").textContent = said.trim() ? `\u201C${said.trim()}\u201D` : "";
+    const n = spokenChoice(said);
+    if (GIVEUP.test(said)) {
+      resetSpeech();
+      return reveal("", false);
+    }
+    if (settled && n) {
+      resetSpeech();
+      choose(n - 1);
+    }
+    return;
+  }
   if (!revealed) {
     // Everything before the commit phrase is the answer, so you can ramble,
     // correct yourself, and only then commit. Nothing fires until you do.
@@ -607,6 +682,28 @@ function handleSpeech(said: string, settled: boolean) {
     grade(must(COMMANDS[word]));
   }
 }
+
+const NUMBERS: Record<string, number> = {
+  one: 1,
+  won: 1,
+  first: 1,
+  two: 2,
+  to: 2,
+  too: 2,
+  second: 2,
+  three: 3,
+  third: 3,
+  four: 4,
+  for: 4,
+  fourth: 4,
+};
+/** The last choice number spoken, as words or digits ("two", "number 3"). */
+const spokenChoice = (said: string) =>
+  norm(said)
+    .split(" ")
+    .toReversed()
+    .map((w) => NUMBERS[w] ?? (/^[1-4]$/u.test(w) ? Number(w) : 0))
+    .find((n) => n > 0);
 
 function build() {
   // One instance, reused across restarts. Building a fresh one per restart is
@@ -1001,6 +1098,10 @@ async function loadDeck(source: string | Deck) {
   fire(syncNow());
 }
 
+document.addEventListener("keydown", (e) => {
+  if (revealed || choices.length === 0 || !/^[1-4]$/u.test(e.key)) return;
+  choose(Number(e.key) - 1);
+});
 $("#answer").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
   if (revealed) grade(Rating.Good);

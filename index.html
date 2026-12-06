@@ -66,6 +66,36 @@
         border-radius: 0.6rem;
         background: #8882;
       }
+      .choices {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 0.6rem;
+        width: 100%;
+      }
+      .choice {
+        position: relative;
+        padding: 0.25rem;
+        border: 3px solid transparent;
+        border-radius: 0.8rem;
+        background: none;
+        cursor: pointer;
+      }
+      .choice .portrait {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
+      }
+      .choice kbd {
+        position: absolute;
+        top: 0.5rem;
+        left: 0.5rem;
+      }
+      .choice.right {
+        border-color: #4ade80;
+      }
+      .choice.wrong {
+        border-color: #f87171;
+      }
       .prompt {
         font-size: 1.8rem;
         font-weight: 600;
