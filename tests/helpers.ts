@@ -1,8 +1,10 @@
 // Shared by the Ingrain tests. `open()` takes Playwright's page and adds stand-ins for everything the page reaches
 // outside itself for, so no test touches the network, the microphone or the real sync server:
 //
-//   sync server  the Lambda the page posts its review log to: a WORKING FAKE that keeps each (code, deck) log as a
-//                union of events, as the real one does ("the server keys an event by its own content")
+//   the server   Ingrain's own API: a WORKING FAKE that keeps each deck's review log as a union of events, as the
+//                real one does ("an event is keyed by its own content"), plus the account's decks and /config.json
+//   sign-in      a session already in the browser (a signed-in learner) unless the test says otherwise; Cognito's
+//                login page and token endpoint at https://login.test, for the test that signs in
 //   speech       Chrome's SpeechRecognition: a fake whose `hear()` delivers results the way a continuous session
 //                does, cumulatively (see `hear`)
 //   the model    Chrome's built-in LanguageModel: a fake that answers a spoken command from a table the test gives it,
@@ -29,13 +31,18 @@ export const AGAIN = 1,
   EASY = 4;
 export const daysAgo = (d: number): number => Date.now() - d * 86_400_000;
 
-/** The sync server: what it holds per "code|deck", and what it was sent. */
+/** The server: what it holds per deck for the signed-in account, and what it was sent. */
 export interface Server {
   logs: Record<string, LogEvent[]>;
+  decks: Record<string, unknown>;
   down: boolean;
   /** sync requests wait for this before they are answered */ gate: Promise<void> | null;
-  posts: { code: string; deckId: string; events: LogEvent[] }[];
+  posts: { deckId: string; events: LogEvent[]; auth: string }[];
+  /** the form bodies sent to Cognito's token endpoint */
+  tokenRequests: URLSearchParams[];
 }
+export const LOGIN = "https://login.test";
+export const TOKEN = "token-ann";
 /** What the assistant's model answers to a spoken command. */
 export interface Plan {
   intent: string;
@@ -70,19 +77,18 @@ declare global {
   }
 }
 
-const SYNC = "https://sync.test/";
-
 export type DrillPage = Page & { server: Server; model: Model; errors: string[] };
 
 export interface Options {
   /** the review log the browser already holds for the demo deck */
   log?: LogEvent[];
-  /** what the sync server already holds, for this code, for the demo deck */
+  /** what the account already holds for the demo deck */
   remote?: LogEvent[];
-  code?: string;
   down?: boolean;
-  /** the page has no sync endpoint at all (browser-only) */
-  noSync?: boolean;
+  /** "in" (default): a signed-in learner; "out": signed out; "none": the server has no sign-in (a static copy) */
+  account?: "in" | "out" | "none";
+  /** the learner hasn't yet been asked whether the demo deck's reviews in this browser join the account */
+  ask?: boolean;
   /** Chrome has no speech recognition */
   noSpeech?: boolean;
   /** a speech session that opens but never hears anything (wrong input device) */
@@ -91,86 +97,140 @@ export interface Options {
   hash?: string;
 }
 
-const isPost = (v: unknown): v is Server["posts"][number] =>
-  typeof v === "object" &&
-  v !== null &&
-  "code" in v &&
-  typeof v.code === "string" &&
-  "deckId" in v &&
-  typeof v.deckId === "string" &&
-  "events" in v &&
-  Array.isArray(v.events);
+const isPost = (v: unknown): v is { events: LogEvent[] } =>
+  typeof v === "object" && v !== null && "events" in v && Array.isArray(v.events);
+/** A JWT-shaped token carrying these claims (the page reads them; only the server verifies). */
+export const jwt = (claims: object): string =>
+  ["e30", Buffer.from(JSON.stringify(claims)).toString("base64url"), "sig"].join(".");
 
 export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
-  const code = o.code ?? "0123456789abcdef0123456789abcdef";
   const server: Server = {
-    logs: o.remote ? { [`${code}|demo`]: o.remote } : {},
+    logs: o.remote ? { demo: o.remote } : {},
+    decks: {},
     down: !!o.down,
     gate: null,
     posts: [],
+    tokenRequests: [],
   };
+  const account = o.account ?? "in";
   const model: Model = { availability: "absent", plans: {}, ...o.model };
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const base = new URL(must(test.info().project.use.baseURL, "baseURL"));
 
-  // Everything the page asks for goes through here: its own files pass, the sync server is the fake, the rest is refused.
+  // Everything the page asks for goes through here: its own files pass, its API and Cognito are fakes, the rest is refused.
+  const json = (status: number, body: unknown) => ({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
   await page.route("**/*", async (route) => {
     const req = route.request();
-    if (req.url().startsWith(SYNC)) {
-      const cors = {
-        "access-control-allow-origin": "*",
-        "access-control-allow-headers": "content-type",
-        "access-control-allow-methods": "POST",
-      };
-      if (req.method() === "OPTIONS") {
-        await route.fulfill({ status: 204, headers: cors });
+    const url = new URL(req.url());
+    if (url.origin === LOGIN) {
+      // Cognito's login page: the learner signs in and is sent back with a code and the page's own state
+      if (url.pathname === "/oauth2/authorize") {
+        const back = new URL(must(url.searchParams.get("redirect_uri"), "redirect_uri"));
+        back.search = new URLSearchParams({
+          code: "the-code",
+          state: url.searchParams.get("state") ?? "",
+        }).toString();
+        await route.fulfill({ status: 302, headers: { location: back.toString() } });
         return;
       }
-      await server.gate;
-      if (server.down) {
+      if (url.pathname === "/oauth2/token") {
+        server.tokenRequests.push(new URLSearchParams(req.postData() ?? ""));
         await route.fulfill({
-          status: 503,
-          headers: cors,
-          contentType: "text/plain",
-          body: "down",
+          ...json(200, {
+            access_token: jwt({ sub: "u-ann", exp: Math.floor(Date.now() / 1000) + 3600 }),
+            id_token: jwt({ email: "ann@example.com" }),
+            refresh_token: "refresh",
+          }),
+          headers: { "access-control-allow-origin": "*" },
         });
         return;
       }
-      const body: unknown = JSON.parse(req.postData() ?? "null");
-      if (!isPost(body)) {
-        await route.fulfill({
-          status: 400,
-          headers: cors,
-          contentType: "text/plain",
-          body: "bad request",
-        });
-        return;
-      }
-      server.posts.push(body);
-      const key = `${body.code}|${body.deckId}`,
-        held = (server.logs[key] ??= []);
-      const has = new Set(held.map((e) => e.join("|")));
-      for (const e of body.events) if (!has.has(e.join("|"))) held.push(e);
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        headers: cors,
-        body: JSON.stringify({ events: held }),
-      });
+    }
+    if (url.origin !== base.origin) {
+      await route.abort("blockedbyclient");
       return;
     }
-    if (new URL(req.url()).origin !== base.origin) {
-      await route.abort("blockedbyclient");
+    if (url.pathname === "/config.json") {
+      await route.fulfill(
+        account === "none"
+          ? { status: 404 }
+          : json(200, { clientId: "client", loginDomain: LOGIN }),
+      );
+      return;
+    }
+    const api = /^\/api\/decks(?:\/([^/]+))?(\/reviews)?$/u.exec(url.pathname);
+    if (api) {
+      await server.gate;
+      if (server.down) {
+        await route.fulfill({ status: 503, contentType: "text/plain", body: "down" });
+        return;
+      }
+      const auth = req.headers()["authorization"] ?? "";
+      if (!auth.startsWith("Bearer ")) {
+        await route.fulfill(json(401, { error: "sign in first" }));
+        return;
+      }
+      const deckId = api[1] === undefined ? undefined : decodeURIComponent(api[1]);
+      const body: unknown = JSON.parse(req.postData() ?? "null");
+      if (deckId && api[2]) {
+        if (!isPost(body)) {
+          await route.fulfill(json(400, { error: "bad request" }));
+          return;
+        }
+        server.posts.push({ deckId, events: body.events, auth });
+        const held = (server.logs[deckId] ??= []);
+        const has = new Set(held.map((e) => e.join("|")));
+        for (const e of body.events) if (!has.has(e.join("|"))) held.push(e);
+        held.sort((a, b) => a[1] - b[1]);
+        await route.fulfill(json(200, { events: held }));
+      } else if (deckId && req.method() === "PUT") {
+        server.decks[deckId] = body;
+        await route.fulfill(json(200, { id: deckId }));
+      } else if (deckId) {
+        await route.fulfill(
+          deckId in server.decks
+            ? json(200, server.decks[deckId])
+            : json(404, { error: "no such deck" }),
+        );
+      } else {
+        const decks = Object.entries(server.decks).map(([id, d]) => ({
+          id,
+          name: typeof d === "object" && d !== null && "name" in d ? String(d.name) : id,
+          bytes: JSON.stringify(d).length,
+          updatedAt: 0,
+        }));
+        await route.fulfill(json(200, { decks }));
+      }
       return;
     }
     await route.continue();
   });
 
-  if (!o.noSync)
-    await page.addInitScript((url) => {
-      window.__syncUrl = url;
-    }, SYNC);
+  if (account === "in")
+    await page.addInitScript(
+      ({ session, ask }) => {
+        // a learner already signed in: set once, so a test can sign out and reload
+        if (localStorage.getItem("ingrain:signed-in-once")) return;
+        localStorage.setItem("ingrain:signed-in-once", "1");
+        localStorage.setItem("ingrain:session", JSON.stringify(session));
+        if (!ask) localStorage.setItem("ingrain:demo:asked:u-ann", "added");
+      },
+      {
+        session: {
+          access: TOKEN,
+          refresh: "refresh",
+          expires: Date.now() + 3_600_000,
+          email: "ann@example.com",
+          user: "u-ann",
+        },
+        ask: !!o.ask,
+      },
+    );
   await page.addInitScript((log) => {
     // the log the browser already holds: set once, so a reload keeps what the page wrote since
     if (log && !localStorage.getItem("ingrain:demo:log"))
@@ -259,7 +319,7 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
     });
   }, model);
 
-  await page.goto(new URL(`/#${o.hash ?? `s=${code}`}`, base).href);
+  await page.goto(new URL(o.hash ? `/#${o.hash}` : "/", base).href);
   return Object.assign(page, { server, model, errors });
 }
 

@@ -11,6 +11,7 @@ const env = z
   .object({
     COGNITO_USER_POOL_ID: z.string().min(1),
     COGNITO_CLIENT_ID: z.string().min(1),
+    COGNITO_DOMAIN: z.url(),
     DATA_DIR: z.string().default("data"),
     PORT: z.coerce.number().int().default(8080),
     GIT_SHA: z.string().default("dev"),
@@ -23,7 +24,15 @@ if (!env.success) {
   );
   process.exit(1);
 }
-const { COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID, DATA_DIR, PORT, GIT_SHA, STATIC_DIR } = env.data;
+const {
+  COGNITO_USER_POOL_ID,
+  COGNITO_CLIENT_ID,
+  COGNITO_DOMAIN,
+  DATA_DIR,
+  PORT,
+  GIT_SHA,
+  STATIC_DIR,
+} = env.data;
 
 const verifier = CognitoJwtVerifier.create({
   userPoolId: COGNITO_USER_POOL_ID,
@@ -38,6 +47,10 @@ const app = createApp({
   commit: GIT_SHA,
   verify: async (token) => (await verifier.verify(token)).sub,
 });
+// What the page needs to sign in; all of it is public.
+app.get("/config.json", (c) =>
+  c.json({ clientId: COGNITO_CLIENT_ID, loginDomain: COGNITO_DOMAIN }),
+);
 app.use("/*", serveStatic({ root: STATIC_DIR }));
 
 serve({ fetch: app.fetch, port: PORT }, (info) => {

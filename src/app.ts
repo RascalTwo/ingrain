@@ -7,6 +7,15 @@ import {
   type Card as FsrsCard,
   type Grade,
 } from "ts-fsrs";
+import {
+  accessToken,
+  finishSignIn,
+  loadConfig,
+  signIn,
+  signedIn,
+  signOut,
+  type Config,
+} from "./auth.ts";
 import { must } from "./must.ts";
 
 interface Template {
@@ -79,8 +88,6 @@ declare global {
   interface Window {
     SpeechRecognition?: new () => SpeechRecognition;
     webkitSpeechRecognition?: new () => SpeechRecognition;
-    /** The sync endpoint. Unset → browser-only; tests set it to their fake server. */
-    __syncUrl?: string;
   }
 }
 
@@ -800,98 +807,126 @@ function toggleMic() {
   listen();
 }
 
-// ─── sync: your history follows the code, not the device ─────────────────────
-// A bearer capability, exactly like a private-tldraw room id: whoever holds the
-// code is you. No account, no email, no password to lose. It lives in the URL
-// FRAGMENT so it never reaches a server log or a Referer header — the endpoint
-// gets it in a POST body instead.
+// ─── sync: signed in, your history follows your account ──────────────────────
+// Signed out, history stays in this browser (Export/Import move it). Signed in, the log syncs to the server: push
+// what is new, take back the union. Events are keyed by their content, so re-pushing is safe and the high-water
+// mark can be sloppy without ever losing a review.
 //
-// Decks deliberately do NOT sync. A deck is other people's names and faces;
-// guarding that with a shared link is not good enough, and doing it properly
-// would need the identity provider this whole design avoids. Load the file once
-// per device; your history is already there when you do.
-//
-// No endpoint since 2026-12-06: the backend left Source Allies' AWS and has not
-// landed on its new home yet, so the page is browser-only (Export/Import still
-// move history). The code stays for the next backend.
-const SYNC_URL = window.__syncUrl ?? "";
-
-function syncCode() {
-  const fromHash = new URLSearchParams(location.hash.slice(1)).get("s");
-  if (fromHash && /^[0-9a-f]{32}$/u.test(fromHash)) {
-    localStorage.setItem("ingrain:code", fromHash);
-    return fromHash;
-  }
-  let code = localStorage.getItem("ingrain:code");
-  if (!code) {
-    code = [...crypto.getRandomValues(new Uint8Array(16))]
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    localStorage.setItem("ingrain:code", code);
-  }
-  // Put it back in the bar so bookmarking the page bookmarks the identity.
-  history.replaceState(null, "", `#s=${code}`);
-  return code;
-}
+// The first time an account meets a deck in this browser, reviews made here while signed out are not pushed until
+// the learner says so: "This browser has N reviews not in your account. Add them?" (they may be someone else's).
+let config: Config | null = null;
+const account = (): { email: string; user: string } | null => (config ? signedIn() : null);
+const syncedKey = (deckId: string, user: string) => `ingrain:${deckId}:synced:${user}`;
+const askedKey = (deckId: string, user: string) => `ingrain:${deckId}:asked:${user}`;
 
 const syncSays = (m: string) => {
   $("#sync").textContent = m;
 };
 let syncTimer: ReturnType<typeof setTimeout> | undefined;
 
-/**
- * Push what is new, take back the union. Re-pushing is safe — the server keys an
- * event by its own content — so the high-water mark can be sloppy without ever
- * losing a review.
- */
-async function syncNow() {
-  if (!deck || !SYNC_URL) return;
-  const asked = deck;
-  const mark = Number(localStorage.getItem(`ingrain:${asked.id}:synced`) ?? 0);
-  const fresh = log.filter((e) => e[1] > mark);
-  syncSays("syncing…");
-  try {
-    const res = await fetch(SYNC_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: syncCode(), deckId: asked.id, events: fresh }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const events = eventsAt(await res.json(), "events");
+/** POST a batch of this deck's events; the account's whole log for the deck comes back. */
+async function pushEvents(deckId: string, events: LogEvent[]): Promise<LogEvent[]> {
+  const token = config && (await accessToken(config));
+  if (!token) throw new Error("signed out");
+  const res = await fetch(`/api/decks/${encodeURIComponent(deckId)}/reviews`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ events }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return eventsAt(await res.json(), "events");
+}
 
-    // The learner may have switched decks while this was in flight: file the answer under the deck it was asked for.
-    const sameDeck = asked.id === deck.id;
-    const mine: LogEvent[] = sameDeck
-      ? log
-      : eventsAt(JSON.parse(localStorage.getItem(`ingrain:${asked.id}:log`) ?? "[]"));
-    const seen = new Set(mine.map((e) => e.join("|")));
-    let added = 0;
-    for (const e of events)
-      if (!seen.has(e.join("|"))) {
-        mine.push(e);
-        added++;
-      }
-    if (added) {
-      mine.sort((a, b) => a[1] - b[1]);
-      localStorage.setItem(`ingrain:${asked.id}:log`, JSON.stringify(mine));
-      if (sameDeck) applyFilter();
+/** Add the account's events to the deck's log in this browser; how many were new here. */
+function takeUnion(deckId: string, events: LogEvent[]): number {
+  const sameDeck = deckId === deck.id;
+  // The learner may have switched decks while a request was in flight: file the answer under the deck it was asked for.
+  const mine: LogEvent[] = sameDeck
+    ? log
+    : eventsAt(JSON.parse(localStorage.getItem(`ingrain:${deckId}:log`) ?? "[]"));
+  const seen = new Set(mine.map((e) => e.join("|")));
+  let added = 0;
+  for (const e of events)
+    if (!seen.has(e.join("|"))) {
+      mine.push(e);
+      added++;
     }
-    let newest = 0;
-    for (const e of mine) newest = Math.max(newest, e[1]);
-    localStorage.setItem(`ingrain:${asked.id}:synced`, String(newest));
+  if (added) {
+    mine.sort((a, b) => a[1] - b[1]);
+    localStorage.setItem(`ingrain:${deckId}:log`, JSON.stringify(mine));
+    if (sameDeck) applyFilter();
+  }
+  return added;
+}
+
+/** Ask once per account and deck whether this browser's own reviews join the account. */
+function askToMerge(deckId: string, user: string, extra: number, newest: number): void {
+  const row = $("#merge");
+  row.replaceChildren();
+  const q = document.createElement("span");
+  q.textContent = `This browser has ${extra} review${extra === 1 ? "" : "s"} not in your account. Add them?`;
+  const yes = document.createElement("button");
+  yes.textContent = "Add them";
+  const no = document.createElement("button");
+  no.textContent = "Keep them here only";
+  const answer = (add: boolean) => {
+    localStorage.setItem(askedKey(deckId, user), add ? "added" : "kept");
+    // Kept: everything up to now stays in this browser only; only newer reviews will be pushed.
+    if (!add) localStorage.setItem(syncedKey(deckId, user), String(newest));
+    row.replaceChildren();
+    row.hidden = true;
+    fire(syncNow());
+  };
+  yes.addEventListener("click", () => answer(true));
+  no.addEventListener("click", () => answer(false));
+  row.append(q, yes, no);
+  row.hidden = false;
+}
+
+async function syncNow() {
+  const who = account();
+  if (!deck || !who) return;
+  const asked = deck;
+  try {
+    if (!localStorage.getItem(askedKey(asked.id, who.user))) {
+      syncSays("syncing…");
+      const theirs = await pushEvents(asked.id, []);
+      const held = new Set(theirs.map((e) => e.join("|")));
+      const mineHere =
+        asked.id === deck.id
+          ? log
+          : eventsAt(JSON.parse(localStorage.getItem(`ingrain:${asked.id}:log`) ?? "[]"));
+      const extra = mineHere.filter((e) => !held.has(e.join("|")));
+      takeUnion(asked.id, theirs);
+      if (extra.length) {
+        syncSays("");
+        askToMerge(asked.id, who.user, extra.length, Math.max(...extra.map((e) => e[1])));
+        return;
+      }
+      localStorage.setItem(askedKey(asked.id, who.user), "nothing-to-add");
+    }
+    const mark = Number(localStorage.getItem(syncedKey(asked.id, who.user)) ?? 0);
+    const current =
+      asked.id === deck.id
+        ? log
+        : eventsAt(JSON.parse(localStorage.getItem(`ingrain:${asked.id}:log`) ?? "[]"));
+    const fresh = current.filter((e) => e[1] > mark);
+    syncSays("syncing…");
+    const added = takeUnion(asked.id, await pushEvents(asked.id, fresh));
+    let newest = mark;
+    for (const e of fresh) newest = Math.max(newest, e[1]);
+    localStorage.setItem(syncedKey(asked.id, who.user), String(newest));
     syncSays(
       added
         ? `synced — pulled ${added} review${added === 1 ? "" : "s"} from another device`
         : "synced",
     );
   } catch (e) {
-    // Never fatal. The log on this device is the source of truth; the server is
-    // a convenience, and losing it must not cost you a study session.
+    // Never fatal. The log on this device is the source of truth until it is pushed; losing the server must not
+    // cost a study session.
     syncSays(`offline — reviews are saved here and will sync later (${errMessage(e)})`);
-    // "Later" has to mean something. Without a retry, a session that goes offline
-    // and comes back pushes nothing until you happen to grade again or reload —
-    // and if the browser evicts storage first (Safari does, after 7 days) those
-    // reviews are gone with it.
+    // "Later" has to mean something: retry, or reviews wait until the next grade or reload (and Safari evicts
+    // storage after 7 days).
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => fire(syncNow()), 30000);
   }
@@ -1128,21 +1163,6 @@ addEventListener("visibilitychange", () => {
   if (!document.hidden) fire(syncNow());
 });
 
-$("#mylink").hidden = !SYNC_URL; // a sync link with nowhere to sync is a promise the page can't keep
-$("#mylink").addEventListener("click", () => {
-  fire(
-    navigator.clipboard
-      .writeText(`${location.origin}${location.pathname}#s=${syncCode()}`)
-      .then(() => syncSays("copied — this link carries your history, so keep it to yourself")),
-  );
-});
-$("#applink").addEventListener("click", () => {
-  fire(
-    navigator.clipboard
-      .writeText(`${location.origin}${location.pathname}`)
-      .then(() => syncSays("copied the plain app link — no history attached")),
-  );
-});
 $("#importBtn").addEventListener("click", () => $("#import").click());
 
 async function importLog() {
@@ -1173,7 +1193,171 @@ $("#file").addEventListener("change", () => {
   fire(openDeckFile());
 });
 $("#demoBtn").addEventListener("click", () => {
+  // ─── account: sign-in and the deck library ───────────────────────────────────
+  async function authed(path: string, init: RequestInit = {}): Promise<Response> {
+    const token = config && (await accessToken(config));
+    if (!token) throw new Error("signed out");
+    const res = await fetch(path, {
+      ...init,
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res;
+  }
+
+  function drawAccount() {
+    const who = account();
+    $("#signin").hidden = !config || !!who;
+    $("#signout").hidden = !who;
+    $("#who").hidden = !who;
+    $("#who").textContent = who ? `Signed in as ${who.email}` : "";
+    $("#library").hidden = !who;
+  }
+
+  async function drawLibrary() {
+    if (!account()) return;
+    const body: unknown = await (await authed("/api/decks")).json();
+    const list = isObj(body) && Array.isArray(body["decks"]) ? body["decks"].filter(isObj) : [];
+    $("#decks").replaceChildren(
+      ...list.map((d) => {
+        const b = document.createElement("button");
+        const id = String(d["id"]);
+        b.textContent = String(d["name"]);
+        b.title = "Open this deck from your account";
+        b.addEventListener("click", () => {
+          fire(
+            (async () => {
+              const got: unknown = await (
+                await authed(`/api/decks/${encodeURIComponent(id)}`)
+              ).json();
+              if (!isDeck(got)) throw new TypeError(`${id} on your account is not a deck`);
+              await loadDeck(got);
+            })().catch((e: unknown) => syncSays(`couldn't open that deck (${errMessage(e)})`)),
+          );
+        });
+        return b;
+      }),
+    );
+    if (list.length === 0) $("#decks").textContent = "none yet";
+  }
+
+  $("#signin").addEventListener("click", () => {
+    if (config) fire(signIn(config));
+  });
+  $("#signout").addEventListener("click", () => {
+    if (config) signOut(config);
+  });
+  $("#saveDeck").addEventListener("click", () => {
+    const { __file: _file, ...saved } = deck;
+    fire(
+      authed(`/api/decks/${encodeURIComponent(saved.id)}`, {
+        method: "PUT",
+        body: JSON.stringify(saved),
+      })
+        .then(async () => {
+          syncSays(`saved "${saved.name}" to your account`);
+          await drawLibrary();
+        })
+        .catch((e: unknown) => syncSays(`couldn't save the deck (${errMessage(e)})`)),
+    );
+  });
+
+  async function startAccount() {
+    config = await loadConfig();
+    if (config)
+      try {
+        await finishSignIn(config);
+      } catch (e) {
+        syncSays(errMessage(e));
+      }
+    drawAccount();
+    await Promise.all([syncNow(), drawLibrary()]);
+  }
+
   fire(loadDeck(DEMO));
+  fire(startAccount());
 });
 
+// ─── account: sign-in and the deck library ───────────────────────────────────
+async function authed(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = config && (await accessToken(config));
+  if (!token) throw new Error("signed out");
+  const res = await fetch(path, {
+    ...init,
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res;
+}
+
+function drawAccount() {
+  const who = account();
+  $("#signin").hidden = !config || !!who;
+  $("#signout").hidden = !who;
+  $("#who").hidden = !who;
+  $("#who").textContent = who ? `Signed in as ${who.email}` : "";
+  $("#library").hidden = !who;
+}
+
+async function drawLibrary() {
+  if (!account()) return;
+  const body: unknown = await (await authed("/api/decks")).json();
+  const list = isObj(body) && Array.isArray(body["decks"]) ? body["decks"].filter(isObj) : [];
+  $("#decks").replaceChildren(
+    ...list.map((d) => {
+      const b = document.createElement("button");
+      const id = String(d["id"]);
+      b.textContent = String(d["name"]);
+      b.title = "Open this deck from your account";
+      b.addEventListener("click", () => {
+        fire(
+          (async () => {
+            const got: unknown = await (
+              await authed(`/api/decks/${encodeURIComponent(id)}`)
+            ).json();
+            if (!isDeck(got)) throw new TypeError(`${id} on your account is not a deck`);
+            await loadDeck(got);
+          })().catch((e: unknown) => syncSays(`couldn't open that deck (${errMessage(e)})`)),
+        );
+      });
+      return b;
+    }),
+  );
+  if (list.length === 0) $("#decks").textContent = "none yet";
+}
+
+$("#signin").addEventListener("click", () => {
+  if (config) fire(signIn(config));
+});
+$("#signout").addEventListener("click", () => {
+  if (config) signOut(config);
+});
+$("#saveDeck").addEventListener("click", () => {
+  const { __file: _file, ...saved } = deck;
+  fire(
+    authed(`/api/decks/${encodeURIComponent(saved.id)}`, {
+      method: "PUT",
+      body: JSON.stringify(saved),
+    })
+      .then(async () => {
+        syncSays(`saved "${saved.name}" to your account`);
+        await drawLibrary();
+      })
+      .catch((e: unknown) => syncSays(`couldn't save the deck (${errMessage(e)})`)),
+  );
+});
+
+async function startAccount() {
+  config = await loadConfig();
+  if (config)
+    try {
+      await finishSignIn(config);
+    } catch (e) {
+      syncSays(errMessage(e));
+    }
+  drawAccount();
+  await Promise.all([syncNow(), drawLibrary()]);
+}
+
 fire(loadDeck(DEMO));
+fire(startAccount());

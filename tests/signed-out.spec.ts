@@ -1,13 +1,12 @@
-// Ingrain with no sync endpoint (the backend is between homes): history must stay in the browser, and the page
-// must neither call a server nor offer a sync link that leads nowhere.
+// A signed-out learner: history stays in the browser, and the page calls no API with it.
 import { test, expect } from "@playwright/test";
 import { open, ready, status, answer, grade } from "./helpers.ts";
 
-test.describe("running with no sync endpoint", () => {
-  test("should keep history in the browser, offer no sync link, and call no server", async ({
+test.describe("signed out", () => {
+  test("should keep history in the browser, offer sign-in, and send no reviews anywhere", async ({
     page: pw,
   }) => {
-    const page = await open(pw, { noSync: true });
+    const page = await open(pw, { account: "out" });
     await ready(page);
 
     await answer(page, "Structured fields");
@@ -16,7 +15,7 @@ test.describe("running with no sync endpoint", () => {
     expect(await status(page)).toBe("5 cards · 1 seen · 0 due now · 1 new today");
     await page.waitForTimeout(4500); // past the 4 s a grade waits before it syncs
     expect(page.server.posts).toEqual([]);
-    await expect(page.locator("#mylink")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
     await expect(page.locator("#sync")).toHaveText("");
   });
 });

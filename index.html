@@ -13,6 +13,10 @@
       :root {
         --gap: 1rem;
       }
+      /* a `hidden` element stays hidden even where a class sets display (.row is flex) */
+      [hidden] {
+        display: none !important;
+      }
       body {
         max-width: 60rem;
         margin: 0 auto;
@@ -207,14 +211,14 @@
           🎙 Answer by voice
         </button>
         <button
-          id="mylink"
-          title="Your history lives behind this link. Personal — don't paste it in a channel."
+          id="signin"
+          hidden
+          title="Keep your progress and decks on an account, on every device"
         >
-          Copy my sync link
+          Sign in
         </button>
-        <button id="applink" title="The app with no history attached — safe to share">
-          Copy app link
-        </button>
+        <span id="who" class="sub" hidden></span>
+        <button id="signout" hidden>Sign out</button>
         <button id="export" title="Browsers evict storage — this is your backup">
           Export progress
         </button>
@@ -230,6 +234,14 @@
     <div id="gaps" class="sub"></div>
     <div id="says" class="sub"></div>
     <div id="sync" class="sub"></div>
+    <div id="merge" class="row sub" hidden></div>
+    <div id="library" class="row sub" hidden>
+      <span>Your decks:</span>
+      <span id="decks" class="row"></span>
+      <button id="saveDeck" title="Keep this deck on your account, to open it on any device">
+        Save this deck to my account
+      </button>
+    </div>
     <div id="recents" class="sub"></div>
 
     <div class="card" id="card">

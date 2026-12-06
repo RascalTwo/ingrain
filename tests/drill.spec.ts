@@ -33,6 +33,7 @@ import {
   EASY,
   type DrillPage,
   type Options,
+  TOKEN,
 } from "./helpers.ts";
 import { must } from "../src/must.ts";
 
@@ -703,22 +704,20 @@ test.describe("answering by voice", () => {
 });
 
 test.describe("syncing history", () => {
-  test("should send the learner's code and deck to the server, and say it synced", async ({
+  test("should send the deck's reviews to the account with the learner's token, and say it synced", async ({
     page: pw,
   }) => {
-    const code = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const page = await open(pw, { code, log: [["d1::q-a", daysAgo(1), GOOD]] });
+    const page = await open(pw, { log: [["d1::q-a", daysAgo(1), GOOD]] });
 
     await ready(page);
     await synced(page, "synced");
 
-    // the server was sent their code, the deck, and the review it did not have
-    expect(page.server.posts[0]).toEqual({
-      code,
+    // the server was sent the deck, the review it did not have, and the sign-in token
+    expect(page.server.posts.at(-1)).toEqual({
       deckId: "demo",
       events: [["d1::q-a", expect.any(Number), GOOD]],
+      auth: `Bearer ${TOKEN}`,
     });
-    expect(await text(page, "#sync")).toBe("synced");
   });
 
   test("should send a new review a few seconds after it is graded, and only that one", async ({
@@ -797,48 +796,6 @@ test.describe("syncing history", () => {
     expect((await savedLog(page)).map(([id, , r]) => [id, r])).toEqual([["d1::q-a", GOOD]]);
   });
 
-  test("should make a code for a learner with none, and put it in the address so the page can be bookmarked", async ({
-    page: pw,
-  }) => {
-    // a learner who opens the plain app link
-    const page = await open(pw, { hash: "" });
-
-    await ready(page);
-    await synced(page, "synced");
-
-    // a fresh 32-digit code was made and used, and the address carries it
-    const code = must(page.server.posts[0]).code;
-    expect(code).toMatch(/^[0-9a-f]{32}$/u);
-    expect(await page.evaluate(() => location.hash)).toBe(`#s=${code}`);
-  });
-
-  test("should not use a malformed code from the link, and make a fresh one instead", async ({
-    page: pw,
-  }) => {
-    // a link whose code is not 32 hex digits
-    const page = await open(pw, { hash: "s=not-a-code" });
-
-    await ready(page);
-    await synced(page, "synced");
-
-    // the server was sent a fresh code, not the malformed one
-    expect(must(page.server.posts[0]).code).toMatch(/^[0-9a-f]{32}$/u);
-  });
-
-  test("should put the fresh code in the address when the link's code was malformed", async ({
-    page: pw,
-  }) => {
-    // a link whose code is not 32 hex digits
-    const page = await open(pw, { hash: "s=not-a-code" });
-
-    await ready(page);
-    await synced(page, "synced");
-
-    // the address carries the fresh code that was used, so a bookmark names the identity
-    const code = must(page.server.posts[0]).code;
-    expect(await page.evaluate(() => location.hash)).toBe(`#s=${code}`);
-  });
-
   test("should sync again when the browser comes back online or the tab is shown again", async ({
     page: pw,
   }) => {
@@ -859,27 +816,146 @@ test.describe("syncing history", () => {
     // it synced once more
     await expect.poll(() => page.server.posts.length).toBe(n + 2);
   });
+});
 
-  test("should copy the learner's own link with their code, and the plain app link without it", async ({
+test.describe("signing in", () => {
+  test("should sign in through the login page, proving the code is the page's own, and say who is signed in", async ({
     page: pw,
   }) => {
-    // the page opened on a sync link
-    const code = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    const page = await started(pw, { code });
-    const app = await page.evaluate(() => location.origin + location.pathname);
-    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    // a signed-out learner
+    const page = await started(pw, { account: "out" });
 
-    await page.locator("#mylink").click();
-    await synced(page, "copied — this link carries your history, so keep it to yourself");
+    await page.getByRole("button", { name: "Sign in" }).click();
 
-    // the clipboard holds the app link with their code
-    expect(await clipboard()).toBe(`${app}#s=${code}`);
+    // back from the login page: signed in, and the address no longer carries the code
+    await expect(page.locator("#who")).toHaveText("Signed in as ann@example.com");
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeHidden();
+    expect(new URL(page.url()).search).toBe("");
 
-    await page.locator("#applink").click();
-    await synced(page, "copied the plain app link — no history attached");
+    // the code was traded with the verifier whose hash the login page was given (PKCE)
+    const sent = must(page.server.tokenRequests[0]);
+    expect(sent.get("grant_type")).toBe("authorization_code");
+    expect(sent.get("code")).toBe("the-code");
+    expect(sent.get("code_verifier")).toMatch(/^[\w-]{43}$/u);
+  });
 
-    // the clipboard holds the link with no code
-    expect(await clipboard()).toBe(app);
+  test("should refuse a sign-in code it didn't ask for", async ({ page: pw }) => {
+    // a learner partway through signing in, who follows someone else's link carrying a login code of theirs
+    const page = await open(pw, { account: "out" });
+    await page.evaluate(() =>
+      sessionStorage.setItem(
+        "ingrain:pkce",
+        JSON.stringify({ verifier: "v".repeat(43), state: "mine" }),
+      ),
+    );
+    await page.goto("/?code=someone-elses&state=forged");
+    await ready(page);
+
+    // the page says so, stays signed out, and never trades the code
+    await expect(page.locator("#sync")).toHaveText(
+      "sign-in didn't match the one this page started; try again",
+    );
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(page.server.tokenRequests).toEqual([]);
+  });
+
+  test("should offer no sign-in where the server has none", async ({ page: pw }) => {
+    const page = await started(pw, { account: "none" });
+    await expect(page.locator("#status")).toContainText(/^5 cards/u);
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeHidden();
+  });
+
+  test("should ask before adding this browser's reviews to the account, and add them when told", async ({
+    page: pw,
+  }) => {
+    // reviews made here while signed out, one of which the account already holds
+    const here: [string, number, 3][] = [
+      ["d1::q-a", daysAgo(3), GOOD],
+      ["d2::q-a", daysAgo(2), GOOD],
+      ["d3::q-a", daysAgo(1), GOOD],
+    ];
+    const page = await started(pw, { log: here, remote: [must(here[0])], ask: true });
+
+    // it asks, counting only the two the account lacks, and sends nothing until answered
+    await expect(page.locator("#merge")).toContainText(
+      "This browser has 2 reviews not in your account. Add them?",
+    );
+    expect(page.server.posts.flatMap((p) => p.events)).toEqual([]);
+
+    await page.getByRole("button", { name: "Add them" }).click();
+
+    // the account now holds all three, and the question is gone
+    await synced(page, "synced");
+    expect(must(page.server.logs["demo"]).map(([id]) => id)).toEqual([
+      "d1::q-a",
+      "d2::q-a",
+      "d3::q-a",
+    ]);
+    await expect(page.locator("#merge")).toBeHidden();
+  });
+
+  test("should keep this browser's reviews out of the account when told, but send the ones made after", async ({
+    page: pw,
+  }) => {
+    test.setTimeout(60_000);
+    // a review made here a moment ago while signed out, which the account lacks (card 3, so card 1 is next)
+    const page = await started(pw, { log: [["d3::q-a", Date.now() - 5000, GOOD]], ask: true });
+    await page.getByRole("button", { name: "Keep them here only" }).click();
+    await synced(page, "synced");
+
+    // a new review, graded now
+    await answer(page, "Structured fields");
+    await grade(page, "Good");
+
+    // only the new one reaches the account
+    await expect
+      .poll(() => (page.server.logs["demo"] ?? []).map(([id]) => id), { timeout: 40_000 })
+      .toEqual(["d1::q-a"]);
+
+    // and after a reload it doesn't ask again
+    await page.reload();
+    await ready(page);
+    await synced(page, "synced");
+    await expect(page.locator("#merge")).toBeHidden();
+  });
+
+  test("should not ask when the account already holds every review in this browser", async ({
+    page: pw,
+  }) => {
+    const log: [string, number, 3][] = [["d1::q-a", daysAgo(1), GOOD]];
+    const page = await started(pw, { log, remote: log, ask: true });
+    await synced(page, "synced");
+    await expect(page.locator("#merge")).toBeHidden();
+  });
+});
+
+test.describe("decks on the account", () => {
+  test("should save a deck to the account, list it, and open it from there on another visit", async ({
+    page: pw,
+  }) => {
+    // a signed-in learner with a deck of their own
+    const page = await started(pw);
+    await loadDeckFile(page, PEOPLE);
+
+    await page.getByRole("button", { name: "Save this deck to my account" }).click();
+
+    // the account holds it, without the file name the page keeps for itself
+    await synced(page, 'saved "People" to your account');
+    expect(page.server.decks["people"]).toEqual(PEOPLE);
+    const listed = page.locator("#decks").getByRole("button", { name: "People" });
+    await expect(listed).toBeVisible();
+
+    // on the next visit the page opens the demo; the learner opens their deck from the account
+    await page.reload();
+    await ready(page);
+    await page.locator("#decks").getByRole("button", { name: "People" }).click();
+    await expect(page.locator("#status")).toContainText(/^3 cards/u);
+  });
+
+  test("should show no deck library to a signed-out learner", async ({ page: pw }) => {
+    const page = await started(pw, { account: "out" });
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect(page.locator("#library")).toBeHidden();
   });
 });
 
