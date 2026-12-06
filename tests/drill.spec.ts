@@ -641,6 +641,34 @@ test.describe("answering by voice", () => {
     await pressed(page, "#mic", true);
   });
 
+  test("should fetch on-device English the first time, then listen on the device", async ({
+    page: pw,
+  }) => {
+    // a Chrome that can recognise English on-device but hasn't downloaded the pack yet
+    const page = await started(pw, { onDevice: "downloadable" });
+
+    await micOn(page);
+
+    // it installed the pack and is listening locally, with no error
+    await expect.poll(() => page.evaluate(() => window.__sr?.listening)).toBe(true);
+    expect(await page.evaluate(() => window.__sr?.processLocally)).toBe(true);
+    await expect(page.locator("#heard")).not.toContainText("error");
+  });
+
+  test("should listen through Chrome's online recognition, and say so, where on-device English can't be had", async ({
+    page: pw,
+  }) => {
+    const page = await started(pw, { onDevice: "unavailable" });
+
+    await micOn(page);
+
+    await expect.poll(() => page.evaluate(() => window.__sr?.listening)).toBe(true);
+    expect(await page.evaluate(() => window.__sr?.processLocally)).toBe(false);
+    await expect(page.locator("#heard")).toHaveText(
+      "On-device speech isn't available in this browser, so Chrome's online recognition is listening.",
+    );
+  });
+
   test("should stop listening when the microphone button is pressed again", async ({
     page: pw,
   }) => {

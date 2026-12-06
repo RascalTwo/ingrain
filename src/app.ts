@@ -84,10 +84,19 @@ interface SpeechRecognition {
   start(): void;
   abort(): void;
 }
+interface OnDeviceOptions {
+  langs: string[];
+  processLocally: boolean;
+}
+/** Chrome 139+ adds on-device recognition: `available()` says whether a language pack is there, `install()` fetches it. */
+type SpeechRecognitionClass = (new () => SpeechRecognition) & {
+  available?(o: OnDeviceOptions): Promise<string>;
+  install?(o: OnDeviceOptions): Promise<boolean>;
+};
 declare global {
   interface Window {
-    SpeechRecognition?: new () => SpeechRecognition;
-    webkitSpeechRecognition?: new () => SpeechRecognition;
+    SpeechRecognition?: SpeechRecognitionClass;
+    webkitSpeechRecognition?: SpeechRecognitionClass;
   }
 }
 
@@ -714,6 +723,27 @@ const spokenChoice = (said: string) =>
     .map((w) => NUMBERS[w] ?? (/^[1-4]$/u.test(w) ? Number(w) : 0))
     .find((n) => n > 0);
 
+const EN: OnDeviceOptions = { langs: ["en-US"], processLocally: true };
+const ONLINE =
+  "On-device speech isn't available in this browser, so Chrome's online recognition is listening.";
+/** false once the browser says it can't recognise English on-device */
+let onDevice = true;
+/** Make sure on-device English is installed before listening; Chrome refuses to start without it. */
+async function readyOnDevice(S: SpeechRecognitionClass): Promise<void> {
+  if (!onDevice || !S.available || !S.install) return;
+  const state = await S.available(EN).catch(() => "unavailable");
+  if (state === "available") return;
+  if (state === "downloadable" || state === "downloading") {
+    $("#heard").textContent = "Downloading on-device English speech for this browser (once)…";
+    if (await S.install(EN).catch(() => false)) {
+      $("#heard").textContent = "";
+      return;
+    }
+  }
+  onDevice = false;
+  $("#heard").textContent = ONLINE;
+}
+
 function build() {
   // One instance, reused across restarts. Building a fresh one per restart is
   // what let a failure compound into hundreds of thousands of sessions.
@@ -723,7 +753,7 @@ function build() {
   r.lang = "en-US";
   // Chrome 139+ can recognise on-device, so audio never reaches a server.
   try {
-    if ("processLocally" in r) r.processLocally = true;
+    if (onDevice && "processLocally" in r) r.processLocally = true;
   } catch {
     /* not supported: recognise remotely as before */
   }
@@ -745,6 +775,14 @@ function build() {
   });
   r.addEventListener("error", (e) => {
     if (e.error === "no-speech" || e.error === "aborted") return; // routine; onend restarts
+    // Asked for on-device recognition the browser can't do after all: listen through Chrome's online service instead.
+    if (e.error === "language-not-supported" && onDevice) {
+      onDevice = false;
+      $("#heard").textContent = ONLINE;
+      rec = null;
+      listen();
+      return;
+    }
     micFailed(
       e.error === "not-allowed"
         ? "Microphone blocked — allow it in the address bar, then click again."
@@ -804,7 +842,11 @@ function toggleMic() {
   }
   stillborn = 0;
   setMic(true);
-  listen();
+  fire(
+    readyOnDevice(SR).then(() => {
+      if (micOn) listen();
+    }),
+  );
 }
 
 // ─── sync: signed in, your history follows your account ──────────────────────

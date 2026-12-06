@@ -60,6 +60,8 @@ interface FakeRecognition extends EventTarget {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
+  processLocally: boolean;
+  listening: boolean;
   start(): void;
   abort(): void;
 }
@@ -93,6 +95,8 @@ export interface Options {
   noSpeech?: boolean;
   /** a speech session that opens but never hears anything (wrong input device) */
   noAudio?: boolean;
+  /** Chrome's on-device English: installed, downloadable (installs when asked), or unavailable. Omitted: a Chrome without the on-device API */
+  onDevice?: "available" | "downloadable" | "unavailable";
   model?: Partial<Model>;
   hash?: string;
 }
@@ -247,7 +251,7 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
     });
   }, o.log ?? null);
   await page.addInitScript(
-    ({ noSpeech, noAudio }) => {
+    ({ noSpeech, noAudio, onDevice }) => {
       // a speech session that reports results cumulatively, like continuous recognition
       window.__heard = [];
       // Chrome ships the real one under both names, and the page prefers the unprefixed: replace or remove both
@@ -259,12 +263,23 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
           public interimResults = false;
           public lang = "";
           public listening = false;
+          public processLocally = false;
+          public static installed = onDevice === undefined || onDevice === "available";
           public constructor() {
             super();
             window.__sr = this;
             window.__srBuilt = (window.__srBuilt ?? 0) + 1;
           }
           public start(): void {
+            // as Chrome does: on-device recognition without the language pack refuses to start
+            if (this.processLocally && !Fake.installed) {
+              setTimeout(() => {
+                this.dispatchEvent(
+                  Object.assign(new Event("error"), { error: "language-not-supported" }),
+                );
+              }, 0);
+              return;
+            }
             this.listening = true;
             window.__srStarts = (window.__srStarts ?? 0) + 1;
             if (!noAudio)
@@ -277,11 +292,18 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
             window.__srAborts = (window.__srAborts ?? 0) + 1;
           }
         }
+        if (onDevice) {
+          Reflect.set(Fake, "available", async () => (Fake.installed ? "available" : onDevice));
+          Reflect.set(Fake, "install", async () => {
+            Fake.installed = onDevice !== "unavailable";
+            return Fake.installed;
+          });
+        }
         Reflect.set(window, "SpeechRecognition", Fake);
         Reflect.set(window, "webkitSpeechRecognition", Fake);
       }
     },
-    { noSpeech: !!o.noSpeech, noAudio: !!o.noAudio },
+    { noSpeech: !!o.noSpeech, noAudio: !!o.noAudio, onDevice: o.onDevice },
   );
   await page.addInitScript((m) => {
     window.__prompts = [];
