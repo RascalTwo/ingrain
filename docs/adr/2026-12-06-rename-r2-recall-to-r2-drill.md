@@ -1,6 +1,6 @@
 # Rename r2-recall to r2-drill
 
-Status: Accepted, 2026-12-06
+Status: Superseded by [2026-12-06-rename-r2-drill-to-ingrain.md](2026-12-06-rename-r2-drill-to-ingrain.md), 2026-12-06
 
 ## Context and Problem Statement
 
