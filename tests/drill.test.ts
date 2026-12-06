@@ -1,4 +1,4 @@
-// r2-recall: spaced repetition in a tab. What a learner does: answer a card (typed or spoken), grade it, come
+// r2-drill: spaced repetition in a tab. What a learner does: answer a card (typed or spoken), grade it, come
 // back later; bring their own deck; let their history follow them between devices. The silent failures: an answer
 // judged right that is another card's, a review that is not saved or is counted twice, a card served out of
 // order, a voice command that grades the next card, and history that does not sync and says it did.
@@ -26,7 +26,7 @@ import {
   deferred,
   GOOD,
   EASY,
-  type RecallPage,
+  type DrillPage,
 } from "./helpers.ts";
 import { must } from "@viz/kit";
 
@@ -51,7 +51,7 @@ const until = async (done: () => boolean, ms = 10_000, every = 50) => {
   }
 };
 /** Wait for the sync line to say something other than "syncing…". */
-const synced = async (page: RecallPage, want: RegExp | string) => {
+const synced = async (page: DrillPage, want: RegExp | string) => {
   await page.waitForFunction(
     (w) => new RegExp(w, "u").test(document.querySelector("#sync")?.textContent ?? ""),
     { timeout: 10_000 },
@@ -59,7 +59,7 @@ const synced = async (page: RecallPage, want: RegExp | string) => {
   );
 };
 /** Reveal the card by pressing Enter on an empty box, as a learner who gives up does. */
-const giveUp = async (page: RecallPage) => {
+const giveUp = async (page: DrillPage) => {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => !document.querySelector("#back")?.classList.contains("hidden"));
 };
@@ -611,7 +611,7 @@ describe("speaking to the assistant", () => {
     await micOn(page);
     return page;
   };
-  const says = async (page: RecallPage, want: string) => {
+  const says = async (page: DrillPage, want: string) => {
     try {
       await page.waitForFunction(
         (w) => document.querySelector("#says")?.textContent === w,

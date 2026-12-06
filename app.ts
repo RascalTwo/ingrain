@@ -1013,7 +1013,7 @@ $("#export").addEventListener("click", () => {
   });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `recall-${deck.id}-progress.json`;
+  a.download = `drill-${deck.id}-progress.json`;
   a.click();
 });
 addEventListener("online", () => fire(syncNow()));

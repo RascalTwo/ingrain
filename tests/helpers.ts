@@ -1,4 +1,4 @@
-// Shared by the r2-recall tests. The page and browser come from `viz.open()`; this adds stand-ins for everything
+// Shared by the r2-drill tests. The page and browser come from `viz.open()`; this adds stand-ins for everything
 // the page reaches outside itself for, so no test touches the network, the microphone or the real sync server:
 //
 //   ts-fsrs      the scheduler, from esm.sh: answered with the REAL library, bundled locally from the skill's node_modules
@@ -97,7 +97,7 @@ const bundleFsrs = async (): Promise<string> => {
 };
 
 type VizPage = Page & { errors: string[] };
-export type RecallPage = VizPage & { server: Server; model: Model; requests: string[] };
+export type DrillPage = VizPage & { server: Server; model: Model; requests: string[] };
 
 export interface Options {
   /** the review log the browser already holds for the demo deck */
@@ -137,7 +137,7 @@ const isPost = (v: unknown): v is Server["posts"][number] =>
   "events" in v &&
   Array.isArray(v.events);
 
-export async function open(o: Options = {}): Promise<RecallPage> {
+export async function open(o: Options = {}): Promise<DrillPage> {
   const code = o.code ?? "0123456789abcdef0123456789abcdef";
   const server: Server = {
     logs: o.remote ? { [`${code}|demo`]: o.remote } : {},
