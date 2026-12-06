@@ -576,6 +576,28 @@ test.describe("answering by voice", () => {
     expect(await suggested(page)).toBe("Again");
   });
 
+  test("should not give up, or grade, on words that only appear inside a sentence", async ({
+    page: pw,
+  }) => {
+    const page = await started(pw);
+    await micOn(page);
+
+    // a learner thinking aloud: "I don't know" and "pass" inside an answer are not giving up
+    await hear(page, "I don't know maybe it's the fields I pass in");
+    await page.waitForTimeout(300);
+    await expect(page.locator("#back")).toHaveClass(/hidden/u);
+
+    await hear(page, "structured fields lock it in");
+    await revealed(page);
+
+    // "good" inside a sentence is not a grade; said on its own it is
+    await hear(page, "good I knew that one");
+    await page.waitForTimeout(300);
+    expect(await savedLog(page)).toEqual([]);
+    await hear(page, "good");
+    await expect.poll(async () => (await savedLog(page)).map(([, , r]) => r)).toEqual([GOOD]);
+  });
+
   test("should judge a spoken wrong answer wrong", async ({ page: pw }) => {
     const page = await started(pw);
     await micOn(page);

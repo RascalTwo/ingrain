@@ -604,7 +604,6 @@ const DEAF = "Mic is open but hearing nothing — check your input device, or ju
 // You commit deliberately. Silence used to commit for you, which punished
 // thinking: pause to remember a name and it graded you as wrong.
 const COMMIT = /\b(lock it in|lock in|submit|that'?s my answer)\b/iu;
-const GIVEUP = /\b(i don'?t know|no idea|dunno|skip|pass)\b/iu;
 
 let rec: SpeechRecognition | null = null;
 // Intent, tracked apart from `rec`: Chrome ends a session on its own after a
@@ -643,7 +642,8 @@ function micFailed(msg: string) {
   $("#heard").textContent = msg;
 }
 
-function handleSpeech(said: string, settled: boolean) {
+/** `said` is everything heard since the card appeared; `last` is the latest finished utterance (after the last pause), or "". */
+function handleSpeech(said: string, settled: boolean, last: string) {
   // Addressing the assistant, not the card. Commands end on silence rather than
   // a commit phrase, because you do not pause mid-command the way you pause
   // mid-answer — that asymmetry is the whole reason answers need "lock it in".
@@ -663,8 +663,8 @@ function handleSpeech(said: string, settled: boolean) {
   if (!revealed && choices.length > 0) {
     // A pick needs one word, not a commit phrase: the number is the whole answer.
     $("#heard").textContent = said.trim() ? `\u201C${said.trim()}\u201D` : "";
-    const n = spokenChoice(said);
-    if (GIVEUP.test(said)) {
+    const n = spokenChoice(last);
+    if (givesUp(last)) {
       resetSpeech();
       return reveal("", false);
     }
@@ -680,7 +680,7 @@ function handleSpeech(said: string, settled: boolean) {
     const hit = said.match(COMMIT);
     const spoken = hit ? said.slice(0, hit.index) : said;
     $("#heard").textContent = spoken.trim() ? `\u201C${spoken.trim()}\u201D` : "";
-    if (GIVEUP.test(spoken)) {
+    if (!hit && givesUp(last)) {
       resetSpeech();
       return reveal("");
     }
@@ -691,11 +691,9 @@ function handleSpeech(said: string, settled: boolean) {
     return;
   }
   $("#heard").textContent = said.trim() ? `\u201C${said.trim()}\u201D` : "";
-  const word = norm(said)
-    .split(" ")
-    .toReversed()
-    .find((w) => w in COMMANDS);
-  if (word) {
+  // A grade said on its own: "good" grades, "good, I knew that one" doesn't.
+  const word = norm(last);
+  if (word in COMMANDS) {
     resetSpeech();
     grade(must(COMMANDS[word]));
   }
@@ -715,13 +713,21 @@ const NUMBERS: Record<string, number> = {
   for: 4,
   fourth: 4,
 };
-/** The last choice number spoken, as words or digits ("two", "number 3"). */
-const spokenChoice = (said: string) =>
-  norm(said)
+/**
+ * A choice said on its own ("two", "number 3", "option four"). A number word inside a sentence is not one:
+ * "she works for John Deere" must not pick option 4.
+ */
+const spokenChoice = (utterance: string) => {
+  const words = norm(utterance)
     .split(" ")
-    .toReversed()
-    .map((w) => NUMBERS[w] ?? (/^[1-4]$/u.test(w) ? Number(w) : 0))
-    .find((n) => n > 0);
+    .filter((w) => w !== "number" && w !== "option");
+  const w = words.length === 1 ? (words[0] ?? "") : "";
+  const n = NUMBERS[w] ?? (/^[1-4]$/u.test(w) ? Number(w) : 0);
+  return n > 0 ? n : undefined;
+};
+/** "I don't know" (or skip, pass…) said on its own, not inside an answer ("I don't know, maybe Sarah"). */
+const givesUp = (utterance: string) =>
+  /^(i dont know|no idea|dunno|skip|pass)$/u.test(norm(utterance));
 
 const EN: OnDeviceOptions = { langs: ["en-US"], processLocally: true };
 const ONLINE =
@@ -768,9 +774,12 @@ function build() {
     if (speechFrom > e.results.length) speechFrom = 0;
     inFlightEnd = e.results.length;
     const chunk = [...e.results].slice(speechFrom);
+    const latest = chunk.at(-1);
     handleSpeech(
       chunk.map((x) => must(x[0]).transcript).join(" "),
       chunk.some((x) => x.isFinal),
+      // only a finished utterance counts on its own: a half-heard "pass" may still become "passenger"
+      latest?.isFinal ? must(latest[0]).transcript : "",
     );
   });
   r.addEventListener("error", (e) => {

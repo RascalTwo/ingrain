@@ -128,6 +128,16 @@ test.describe("picking a face out of four", () => {
     expect(await text(page, "#hint")).toBe("Now say Again, Hard, Good or Easy.");
   });
 
+  test("should not pick an option from a number word inside a sentence", async ({ page: pw }) => {
+    const page = await withFaces(pw, true);
+
+    // "for" sounds like four, "to" like two: inside a sentence they are not a pick
+    await hear(page, "she works for John Deere and came to the office");
+    await page.waitForTimeout(300);
+    await expect(page.locator("#back")).toHaveClass(/hidden/u);
+    await expect(page.locator(".choice.right, .choice.wrong")).toHaveCount(0);
+  });
+
   test("should wait for the learner to finish speaking, and give up on request", async ({
     page: pw,
   }) => {
