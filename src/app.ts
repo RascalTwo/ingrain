@@ -6,8 +6,8 @@ import {
   State,
   type Card as FsrsCard,
   type Grade,
-} from "https://esm.sh/ts-fsrs@5.4.1";
-import { must } from "@viz/kit";
+} from "ts-fsrs";
+import { must } from "./must.ts";
 
 interface Template {
   id: string;
@@ -145,7 +145,7 @@ const isRecent = (v: unknown): v is Recent =>
   (v["file"] === null || typeof v["file"] === "string") &&
   typeof v["at"] === "number";
 const readRecents = (): Recent[] => {
-  const list: unknown = JSON.parse(localStorage.getItem("recall:recents") ?? "[]");
+  const list: unknown = JSON.parse(localStorage.getItem("ingrain:recents") ?? "[]");
   return Array.isArray(list) ? list.filter(isRecent) : [];
 };
 const toPlan = (v: unknown): Plan => {
@@ -262,7 +262,7 @@ const render = (tplStr: string, fields: Record<string, string>) =>
 // ─── progress: an append-only log, replayed ──────────────────────────────────
 // Immutable events mean merging two devices later is concatenation, not conflict
 // resolution — and they are what an FSRS parameter optimiser trains on.
-const logKey = () => `recall:${deck.id}:log`;
+const logKey = () => `ingrain:${deck.id}:log`;
 let log: LogEvent[] = [];
 
 const loadLog = () => {
@@ -491,7 +491,7 @@ function done() {
   current = null;
   $("#front").innerHTML = `<div class="prompt">Nothing due 🎉</div>
     <div class="sub">Every card in this deck is seen and none is due yet. Come back when one is,
-      or widen the deck \u2014 try saying "recall, show everyone".</div>`;
+      or widen the deck \u2014 try saying "ingrain, show everyone".</div>`;
   $("#back").classList.add("hidden");
   $("#answer").classList.add("hidden");
   $("#rating").innerHTML = "";
@@ -819,15 +819,15 @@ const SYNC_URL = window.__syncUrl ?? "";
 function syncCode() {
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("s");
   if (fromHash && /^[0-9a-f]{32}$/u.test(fromHash)) {
-    localStorage.setItem("recall:code", fromHash);
+    localStorage.setItem("ingrain:code", fromHash);
     return fromHash;
   }
-  let code = localStorage.getItem("recall:code");
+  let code = localStorage.getItem("ingrain:code");
   if (!code) {
     code = [...crypto.getRandomValues(new Uint8Array(16))]
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
-    localStorage.setItem("recall:code", code);
+    localStorage.setItem("ingrain:code", code);
   }
   // Put it back in the bar so bookmarking the page bookmarks the identity.
   history.replaceState(null, "", `#s=${code}`);
@@ -847,7 +847,7 @@ let syncTimer: ReturnType<typeof setTimeout> | undefined;
 async function syncNow() {
   if (!deck || !SYNC_URL) return;
   const asked = deck;
-  const mark = Number(localStorage.getItem(`recall:${asked.id}:synced`) ?? 0);
+  const mark = Number(localStorage.getItem(`ingrain:${asked.id}:synced`) ?? 0);
   const fresh = log.filter((e) => e[1] > mark);
   syncSays("syncing…");
   try {
@@ -863,7 +863,7 @@ async function syncNow() {
     const sameDeck = asked.id === deck.id;
     const mine: LogEvent[] = sameDeck
       ? log
-      : eventsAt(JSON.parse(localStorage.getItem(`recall:${asked.id}:log`) ?? "[]"));
+      : eventsAt(JSON.parse(localStorage.getItem(`ingrain:${asked.id}:log`) ?? "[]"));
     const seen = new Set(mine.map((e) => e.join("|")));
     let added = 0;
     for (const e of events)
@@ -873,12 +873,12 @@ async function syncNow() {
       }
     if (added) {
       mine.sort((a, b) => a[1] - b[1]);
-      localStorage.setItem(`recall:${asked.id}:log`, JSON.stringify(mine));
+      localStorage.setItem(`ingrain:${asked.id}:log`, JSON.stringify(mine));
       if (sameDeck) applyFilter();
     }
     let newest = 0;
     for (const e of mine) newest = Math.max(newest, e[1]);
-    localStorage.setItem(`recall:${asked.id}:synced`, String(newest));
+    localStorage.setItem(`ingrain:${asked.id}:synced`, String(newest));
     syncSays(
       added
         ? `synced — pulled ${added} review${added === 1 ? "" : "s"} from another device`
@@ -908,7 +908,7 @@ function syncSoon() {
 // it tells you which file to pick again on a machine that has your history but
 // not your deck.
 function remember(fileName: string | null | undefined) {
-  const key = "recall:recents";
+  const key = "ingrain:recents";
   const list = readRecents().filter((r) => r.id !== deck.id);
   list.unshift({ id: deck.id, name: deck.name, file: fileName ?? null, at: Date.now() });
   localStorage.setItem(key, JSON.stringify(list.slice(0, 12)));
@@ -930,7 +930,7 @@ function drawRecents() {
 // Gemini Nano via the Prompt API. No key, no server, no page-side download —
 // Chrome supplies the model, so this stays a static shareable page. Absent
 // browser support the app simply has no assistant; nothing else changes.
-const WAKE = /\b(recall|rachel|recon)\b[,\s]*/iu; // homophones the recogniser hands back
+const WAKE = /\b(ingrain|in grain|engrain|ingrained)\b[,\s]*/iu; // the name and the mishearings the recogniser may hand back
 let assistantSession: LanguageModelSession | null = null;
 
 const says = (msg: string) => {
@@ -1120,7 +1120,7 @@ $("#export").addEventListener("click", () => {
   });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `drill-${deck.id}-progress.json`;
+  a.download = `ingrain-${deck.id}-progress.json`;
   a.click();
 });
 addEventListener("online", () => fire(syncNow()));
