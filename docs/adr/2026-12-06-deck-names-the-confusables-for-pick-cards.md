@@ -22,4 +22,4 @@ A pick is graded automatically, as typed answers are: right suggests Good, wrong
 
 ## More Information
 
-The look-alikes currently come from a general image embedding (`embeddinggemma-2` vision, through Ollama), which matches hair, glasses and lighting as well as faces. The plan is to swap in a face-recognition model; only the builder changes.
+The look-alikes first came from a general image embedding (`embeddinggemma-2` vision, through Ollama), which matches hair, glasses and lighting as well as faces. On 2026-12-06 the builder switched to a face-recognition model, as planned, and only the builder changed: AuraFace-v1 (`glintr100.onnx`, Apache-2.0) with the YuNet detector and ArcFace 5-point alignment. On 10 random teammates, judged by eye, its top-5 look-alikes beat OpenCV SFace's 7 to 3; the two models shared only about 1.2 of 5 neighbours on average. InsightFace's `buffalo_l` was ruled out because its weights are licensed for non-commercial research only.
