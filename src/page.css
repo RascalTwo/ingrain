@@ -1,6 +1,54 @@
 /* The page's own styles; loaded after kit.css so they win where both set something (body's centring). */
 :root {
   --gap: 1rem;
+  /* Secondary text is read for long sessions: keep it well above 7:1 on --bg, and never dim it again with opacity. */
+  --muted: #b7c0ca;
+  --faint: #9aa4af;
+  /* borders a step lighter than the house's, so buttons and the card read as shapes, not floating text */
+  --border: #4b5561;
+  --viz-border: #4b5561;
+}
+.viz-header {
+  padding: 20px 0;
+}
+.viz-header .sub,
+.sub,
+.legend {
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+/* the house .legend is a flex row of chips; here it is a sentence */
+.legend {
+  display: block;
+}
+#answer::placeholder {
+  color: var(--faint);
+}
+/* the centred caret would cut through the placeholder; the hint below the box says the same */
+#answer:focus::placeholder {
+  color: transparent;
+}
+#answer {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+/* the house body paints a glow sized to the body box, which shows an edge beside the centred column */
+body {
+  background: none;
+}
+details > summary {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+input[type="file"]::file-selector-button {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
 }
 /* a `hidden` element stays hidden even where a class sets display (.row is flex) */
 [hidden] {
@@ -38,7 +86,7 @@ button[aria-pressed="true"] {
 .card {
   border: 1px solid var(--viz-border, #4444);
   border-radius: 0.8rem;
-  padding: 1.5rem;
+  padding: 1.5rem clamp(1rem, 4vw, 1.5rem);
   margin: var(--gap) 0;
   min-height: 20rem;
   display: flex;
@@ -93,9 +141,8 @@ button[aria-pressed="true"] {
   font-size: 2rem;
   font-weight: 700;
 }
-.sub,
 .hooks {
-  opacity: 0.65;
+  color: var(--muted);
   font-size: 0.95rem;
 }
 #answer {
@@ -118,20 +165,19 @@ button[aria-pressed="true"] {
 .heard {
   min-height: 1.4em;
   font-size: 1rem;
-  opacity: 0.75;
+  color: var(--muted);
   font-style: italic;
 }
 .hint {
   min-height: 1.2em;
-  font-size: 0.85rem;
-  opacity: 0.6;
+  font-size: 0.95rem;
+  color: var(--muted);
 }
 .hint kbd {
   font: inherit;
   border: 1px solid var(--viz-border, #4446);
   border-radius: 0.25rem;
   padding: 0 0.3rem;
-  opacity: 0.9;
 }
 /* Retention overview — bar width encodes card count, x-position encodes memory strength. */
 .buckets {
@@ -145,8 +191,7 @@ button[aria-pressed="true"] {
 .bucket-bar {
   height: 1.1rem;
   border-radius: 0.2rem;
-  background: var(--viz-accent, #6cf);
-  min-width: 2px;
+  background: #5b8fc7; /* a softer blue than the accent: the chart is the largest block on the page */
 }
 .buckets > button {
   all: unset;
@@ -156,19 +201,42 @@ button[aria-pressed="true"] {
 .buckets > button:hover {
   text-decoration: underline;
 }
-.legend {
-  opacity: 0.6;
-  font-size: 0.8rem;
-}
+
 .dim {
-  opacity: 0.55;
+  color: var(--faint);
 }
 #peek {
-  font-size: 0.85rem;
-  opacity: 0.8;
+  font-size: 0.9rem;
+  color: var(--muted);
   max-height: 8rem;
   overflow: auto;
 }
 .hidden {
   display: none;
+}
+#answer:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+.buckets {
+  font-size: 0.95rem;
+}
+/* On a phone the card must come up on the first screen: the blurb is for first visits on a desktop, and the controls pack tight. */
+@media (max-width: 600px) {
+  .viz-header .sub {
+    display: none;
+  }
+  .viz-header {
+    padding: 8px 0;
+  }
+  .row {
+    gap: 0.4rem;
+  }
+  .row button {
+    padding: 6px 10px;
+  }
+  .card {
+    min-height: 14rem;
+  }
 }
