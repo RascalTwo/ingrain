@@ -14,4 +14,7 @@ Read `README.md` for layout and commands, and `docs/adr/` before changing hostin
 - **pick card**: a card answered by choosing the right note's image out of four, the wrong ones from the note's `similar` list.
 - **review event**: `[cardId, timestamp, rating]`, appended to a deck's review log; an event's identity is its content, so syncing is a union.
 - **merge ask**: the one-time question when an account first meets a deck in a browser holding reviews the account lacks: "This browser has N reviews not in your account. Add them?"
+- **AI judge**: the server's fallback chain (your endpoint, then Claude Haiku, then none) that judges a sentence-long answer point by point; the page keeps the matcher's suggestion when it can't.
+- **key phrases**: the back's key ideas as exact phrases of it, pulled fresh when a card is shown; the judge rates the answer against each.
+- **judgement**: the judge's verdict per key phrase (hit, partial, missed) plus wrong and hedged; the suggested rating comes from a fixed rule over it.
 - **wake word**: "ingrain" (or a known mishearing of it) anywhere in what is said; the words after it are a command for the assistant, not an answer.

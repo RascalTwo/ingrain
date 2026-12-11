@@ -153,6 +153,11 @@ describe("API document", () => {
       "/api/decks",
       "/api/decks/{deckId}",
       "/api/decks/{deckId}/reviews",
+      "/api/judge",
+      "/api/judge/phrases",
+      "/api/judge/settings",
+      "/api/judge/test",
+      "/api/judge/{id}/rating",
       "/health",
     ]);
   });

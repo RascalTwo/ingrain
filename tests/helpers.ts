@@ -40,6 +40,23 @@ export interface Server {
   posts: { deckId: string; events: LogEvent[]; auth: string }[];
   /** the form bodies sent to Cognito's token endpoint */
   tokenRequests: URLSearchParams[];
+  /** what the page sent to the AI judge, by route ("phrases", "judge", "settings", "rating") */
+  judge: { route: string; body: unknown }[];
+}
+/** The AI judge as the fake server plays it. */
+export interface FakeJudge {
+  settings?: Partial<{
+    allowed: boolean;
+    url: string;
+    model: string;
+    extra: string;
+    hasKey: boolean;
+    hasClaude: boolean;
+  }>;
+  phrases?: string[];
+  /** null: no step could judge */
+  judgement?: unknown;
+  step?: string;
 }
 export const LOGIN = "https://login.test";
 export const TOKEN = "token-ann";
@@ -99,6 +116,8 @@ export interface Options {
   onDevice?: "available" | "downloadable" | "unavailable";
   model?: Partial<Model>;
   hash?: string;
+  /** The AI judge; omitted: off for this account, as for anyone not on the server's list */
+  judge?: FakeJudge;
 }
 
 const isPost = (v: unknown): v is { events: LogEvent[] } =>
@@ -115,6 +134,16 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
     gate: null,
     posts: [],
     tokenRequests: [],
+    judge: [],
+  };
+  const settings = {
+    allowed: !!o.judge,
+    url: "",
+    model: "",
+    extra: "",
+    hasKey: false,
+    hasClaude: false,
+    ...o.judge?.settings,
   };
   const account = o.account ?? "in";
   const model: Model = { availability: "absent", plans: {}, ...o.model };
@@ -165,6 +194,45 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
           ? { status: 404 }
           : json(200, { clientId: "client", loginDomain: LOGIN }),
       );
+      return;
+    }
+    const judge = /^\/api\/judge(?:\/(settings|phrases|test)|\/(\d+)\/rating)?$/u.exec(
+      url.pathname,
+    );
+    if (judge) {
+      const body: unknown = JSON.parse(req.postData() ?? "null");
+      const name = judge[1] ?? (judge[2] ? "rating" : "judge");
+      if (name === "settings" && req.method() === "GET") {
+        await route.fulfill(json(200, settings));
+        return;
+      }
+      server.judge.push({ route: name, body });
+      if (!o.judge) await route.fulfill(json(403, { error: "not enabled" }));
+      else if (name === "settings") {
+        const b = body as Record<string, unknown>;
+        Object.assign(settings, {
+          ...(typeof b["url"] === "string" ? { url: b["url"] } : {}),
+          ...(typeof b["model"] === "string" ? { model: b["model"] } : {}),
+          ...(typeof b["extra"] === "string" ? { extra: b["extra"] } : {}),
+          ...("key" in b ? { hasKey: !!b["key"] } : {}),
+          ...("claude" in b ? { hasClaude: !!b["claude"] } : {}),
+        });
+        await route.fulfill(json(200, settings));
+      } else if (name === "phrases")
+        await route.fulfill(json(200, { phrases: o.judge.phrases ?? [], step: "endpoint" }));
+      else if (name === "judge")
+        await route.fulfill(
+          json(200, {
+            judgement: o.judge.judgement ?? null,
+            step: o.judge.step ?? "endpoint",
+            id: o.judge.judgement ? 7 : null,
+          }),
+        );
+      else if (name === "rating") await route.fulfill({ status: 204 });
+      else
+        await route.fulfill(
+          json(200, { endpoint: { ok: true, ms: 1600, detail: "judged it Easy" }, claude: null }),
+        );
       return;
     }
     const api = /^\/api\/decks(?:\/([^/]+))?(\/reviews)?$/u.exec(url.pathname);

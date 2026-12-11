@@ -12,6 +12,8 @@ npm run check      # format, lint, types, server tests, build, browser tests
 
 The server needs Cognito settings: `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN` (`npm run build && npm start`). Their values are the outputs of `tofu -chdir=infra output`.
 
+Optional: the AI judge needs `JUDGE_KEY` (32 random bytes, base64; it encrypts saved tokens) and `JUDGE_USERS` (comma-separated Cognito `sub`s allowed to use it). Tracing needs `PHOENIX_URL` (and `PHOENIX_API_KEY` when Phoenix has auth on). Without them the app runs with the matcher only and no tracing.
+
 ## Layout
 
 - `index.html`, `src/`: the page (vanilla TypeScript, built by Vite). `src/auth.ts` is sign-in.

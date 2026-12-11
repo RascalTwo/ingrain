@@ -15,6 +15,8 @@ COPY --from=build /app/server ./server
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA PORT=8080 DATA_DIR=/data NODE_ENV=production
 LABEL org.opencontainers.image.source=https://github.com/RascalTwo/ingrain org.opencontainers.image.revision=$GIT_SHA
+# The AI judge's Claude step runs Claude Code headless on each learner's own token (server/judge.ts).
+RUN npm install -g @anthropic-ai/claude-code@2.1.341 && npm cache clean --force
 RUN mkdir /data && chown 568:568 /data
 USER 568:568
 EXPOSE 8080

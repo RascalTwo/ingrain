@@ -16,6 +16,7 @@ import {
   signOut,
   type Config,
 } from "./auth.ts";
+import { judgeable, judgementView, type Judgement, type Step } from "./judge.ts";
 import { must } from "./must.ts";
 
 interface Template {
@@ -393,6 +394,84 @@ const answersFor = (tpl: Template) => [
   ),
 ];
 
+// ─── the AI judge (server/judge.ts): sentence answers, judged point by point ──
+// The key phrases are pulled when the card is shown, while you answer (that also wakes the model); the
+// matcher's suggestion stands until a judgement arrives, and stays if none does.
+let judgeOn = false;
+const session = crypto.randomUUID();
+let judging: {
+  card: string;
+  front: string;
+  back: string;
+  phrases: Promise<string[] | null>;
+  id?: number;
+} | null = null;
+
+function startJudging(card: CardItem) {
+  judging = null;
+  const back = (card.note.fields[card.tpl.answerField] ?? "").trim();
+  if (!judgeOn || card.tpl.pick || !judgeable(back)) return;
+  const front = $("#front").textContent.trim();
+  judging = {
+    card: card.id,
+    front,
+    back,
+    phrases: authed("/api/judge/phrases", {
+      method: "POST",
+      body: JSON.stringify({ front, back, session }),
+    })
+      .then(async (r) => ((await r.json()) as { phrases: string[] }).phrases)
+      .catch(() => null),
+  };
+}
+
+/** Moves the highlighted (suggested) rating, and Enter with it. */
+function suggest(rating: number) {
+  const buttons = [...$("#rating").querySelectorAll("button")];
+  buttons.forEach((b, i) => {
+    if (i === rating - 1) b.setAttribute("aria-pressed", "true");
+    else b.removeAttribute("aria-pressed");
+  });
+  buttons[rating - 1]?.focus();
+}
+
+async function judgeNow(said: string) {
+  const j = judging;
+  if (!j) return;
+  const still = () => judging === j && revealed;
+  $("#judged").innerHTML = `<div class="sub">Judging your answer…</div>`;
+  const phrases = await j.phrases;
+  const res = phrases
+    ? await authed("/api/judge", {
+        method: "POST",
+        body: JSON.stringify({
+          front: j.front,
+          back: j.back,
+          phrases,
+          said,
+          session,
+          deck: deck.id,
+          card: j.card,
+        }),
+      })
+        .then(
+          async (r) =>
+            (await r.json()) as { judgement: Judgement | null; step: Step; id: number | null },
+        )
+        .catch(() => null)
+    : null;
+  if (!still()) return;
+  if (!phrases || !res?.judgement) {
+    $("#judged").innerHTML =
+      `<div class="sub">The AI judge couldn't judge this one; the suggestion is the matcher's.</div>`;
+    return;
+  }
+  if (res.id !== null) j.id = res.id;
+  $("#verdict").textContent = "";
+  $("#judged").innerHTML = judgementView(j.back, said, phrases, res.judgement, res.step);
+  suggest(res.judgement.rating);
+}
+
 // ─── review loop ─────────────────────────────────────────────────────────────
 function show(card: CardItem) {
   current = card;
@@ -406,6 +485,8 @@ function show(card: CardItem) {
   if (card.tpl.pick) $("#front").append(choiceGrid(card.tpl.pick));
   $("#verdict").textContent = "";
   $("#verdict").className = "verdict";
+  $("#judged").innerHTML = "";
+  startJudging(card);
   $input("#answer").value = "";
   $("#heard").textContent = "";
   $("#rating").innerHTML = "";
@@ -493,9 +574,19 @@ function reveal(said: string, picked?: boolean) {
   // The answer box just hid, taking focus with it: hand it to the suggestion so Enter accepts it.
   $("#rating").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   hint();
+  if (picked === undefined && said.trim()) fire(judgeNow(said.trim()));
 }
 
 function grade(rating: Grade) {
+  const judged = judging?.id;
+  judging = null;
+  if (judged)
+    fire(
+      authed(`/api/judge/${judged}/rating`, {
+        method: "POST",
+        body: JSON.stringify({ rating }),
+      }).catch(() => undefined),
+    );
   log.push([must(current).id, Date.now(), rating]);
   saveLog();
   syncSoon();
@@ -1327,6 +1418,83 @@ $("#saveDeck").addEventListener("click", () => {
   );
 });
 
+// ─── AI judge settings ───────────────────────────────────────────────────────
+interface JudgeSettings {
+  allowed: boolean;
+  url: string;
+  model: string;
+  extra: string;
+  hasKey: boolean;
+  hasClaude: boolean;
+}
+const jSays = (m: string) => {
+  $("#jSays").textContent = m;
+};
+function drawJudge(s: JudgeSettings | null) {
+  $("#judgeBox").hidden = !s?.allowed;
+  judgeOn = !!s?.allowed && (!!(s.url && s.model) || s.hasClaude);
+  // The first card can be on screen before the settings arrive.
+  if (current && !revealed && judging?.card !== current.id) startJudging(current);
+  if (!s?.allowed) return;
+  $input("#jUrl").value = s.url;
+  $input("#jModel").value = s.model;
+  ($("#jExtra") as HTMLTextAreaElement).value = s.extra;
+  $input("#jKey").value = "";
+  $input("#jKey").placeholder = s.hasKey ? "saved (type to replace)" : "none";
+  $input("#jClaude").value = "";
+  $input("#jClaude").placeholder = s.hasClaude ? "saved (type to replace)" : "none";
+}
+async function loadJudge() {
+  if (!account()) return drawJudge(null);
+  drawJudge(
+    await authed("/api/judge/settings")
+      .then(async (r) => (await r.json()) as JudgeSettings)
+      .catch(() => null),
+  );
+}
+async function saveJudge(body: object) {
+  const r = await authed("/api/judge/settings", { method: "PUT", body: JSON.stringify(body) });
+  drawJudge((await r.json()) as JudgeSettings);
+}
+$("#jSave").addEventListener("click", () => {
+  const key = $input("#jKey").value.trim();
+  const claude = $input("#jClaude").value.trim();
+  fire(
+    saveJudge({
+      url: $input("#jUrl").value.trim(),
+      model: $input("#jModel").value.trim(),
+      extra: ($("#jExtra") as HTMLTextAreaElement).value.trim(),
+      ...(key ? { key } : {}),
+      ...(claude ? { claude } : {}),
+    })
+      .then(() => jSays("saved"))
+      .catch((e: unknown) => jSays(`couldn't save (${errMessage(e)})`)),
+  );
+});
+$("#jForget").addEventListener("click", () => {
+  fire(
+    saveJudge({ key: null, claude: null })
+      .then(() => jSays("tokens forgotten"))
+      .catch((e: unknown) => jSays(`couldn't forget them (${errMessage(e)})`)),
+  );
+});
+$("#jTest").addEventListener("click", () => {
+  jSays("testing…");
+  type Probe = { ok: boolean; ms: number; detail: string } | null;
+  const line = (name: string, p: Probe) =>
+    p
+      ? `${p.ok ? "✓" : "✗"} ${name} ${(p.ms / 1000).toFixed(1)} s (${p.detail})`
+      : `${name}: not set`;
+  fire(
+    authed("/api/judge/test", { method: "POST" })
+      .then(async (r) => {
+        const t = (await r.json()) as { endpoint: Probe; claude: Probe };
+        jSays(`${line("endpoint", t.endpoint)} · ${line("Claude", t.claude)}`);
+      })
+      .catch((e: unknown) => jSays(`couldn't test (${errMessage(e)})`)),
+  );
+});
+
 async function startAccount() {
   config = await loadConfig();
   if (config)
@@ -1336,7 +1504,7 @@ async function startAccount() {
       syncSays(errMessage(e));
     }
   drawAccount();
-  await Promise.all([syncNow(), drawLibrary()]);
+  await Promise.all([syncNow(), drawLibrary(), loadJudge()]);
 }
 
 fire(loadDeck(DEMO));

@@ -64,12 +64,42 @@
         Save this deck to my account
       </button>
     </div>
+    <details id="judgeBox" hidden>
+      <summary>AI judge</summary>
+      <div class="sub">
+        Judges a sentence-long answer point by point and suggests the rating. It tries your own
+        OpenAI-compatible endpoint first, then Claude on your token, then the plain matcher. Tokens
+        are stored encrypted and never shown again.
+      </div>
+      <div class="judge-form">
+        <label>Endpoint URL <input id="jUrl" placeholder="http://my-pc:11435/v1" /></label>
+        <label>Model <input id="jModel" placeholder="gemma4:12b-it-q4_K_M" /></label>
+        <label>Endpoint key <input id="jKey" type="password" autocomplete="off" /></label>
+        <label
+          >Extra request fields (JSON)
+          <textarea id="jExtra" rows="2" placeholder='{"reasoning_effort": "none"}'></textarea>
+        </label>
+        <label
+          >Claude token (from <code>claude setup-token</code>)
+          <input id="jClaude" type="password" autocomplete="off" />
+        </label>
+      </div>
+      <div class="row">
+        <button id="jSave">Save</button>
+        <button id="jTest" title="Judge a sample answer with each step, and time it">Test</button>
+        <button id="jForget" title="Remove the saved endpoint key and Claude token">
+          Forget tokens
+        </button>
+        <span id="jSays" class="sub" role="status"></span>
+      </div>
+    </details>
     <div id="recents" class="sub"></div>
 
     <div class="card" id="card">
       <div id="front"></div>
       <div id="back" class="hidden"></div>
       <div id="verdict" class="verdict"></div>
+      <div id="judged" class="judged" aria-live="polite"></div>
       <input
         id="answer"
         placeholder="Your answer (Enter to reveal)"
