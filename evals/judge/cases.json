@@ -1,0 +1,444 @@
+{
+  "about": "Judge eval: does a model judge a narrated answer the way the learner would? Each card's back is split into key points by hand (in production, once per card). Labels written by Claude; spot-check before trusting. Ratings: 1 Again = core not recalled; 2 Hard = core recalled with gaps or an error; 3 Good = every point, no errors; 4 Easy = every point, crisp, no hedging.",
+  "cards": {
+    "srs": {
+      "front": "Why does spaced repetition beat rereading?",
+      "back": "Retrieval practice at growing intervals: recalling something just before you'd forget it strengthens memory more than seeing it again.",
+      "points": [
+        "Recalling from memory (retrieval) works better than re-reading or re-seeing",
+        "Each review is timed for just before you would forget",
+        "The gaps between reviews grow over time"
+      ],
+      "quotes": ["Retrieval practice", "just before you'd forget it", "growing intervals"]
+    },
+    "fsrs": {
+      "front": "What two numbers does FSRS track for each card?",
+      "back": "Stability (how long the memory lasts before it fades) and difficulty (how hard the card is to make stick).",
+      "points": [
+        "Stability: how long the memory lasts",
+        "Difficulty: how hard the card is to learn"
+      ],
+      "quotes": [
+        "Stability (how long the memory lasts before it fades)",
+        "difficulty (how hard the card is to make stick)"
+      ]
+    },
+    "http": {
+      "front": "What's the difference between HTTP 401 and 403?",
+      "back": "401 Unauthorized means you aren't authenticated (no or bad credentials). 403 Forbidden means you are authenticated but not allowed to do this.",
+      "points": [
+        "401 means not authenticated: missing or invalid credentials",
+        "403 means authenticated but lacking permission"
+      ],
+      "quotes": [
+        "401 Unauthorized means you aren't authenticated (no or bad credentials)",
+        "403 Forbidden means you are authenticated but not allowed to do this"
+      ]
+    },
+    "cap": {
+      "front": "What does the CAP theorem say?",
+      "back": "A distributed system can't guarantee consistency, availability and partition tolerance all at once; when the network partitions, it must give up either consistency or availability.",
+      "points": [
+        "Names the three properties: consistency, availability, partition tolerance",
+        "You cannot have all three at once",
+        "During a network partition you must choose between consistency and availability"
+      ],
+      "quotes": [
+        "consistency, availability and partition tolerance",
+        "all at once",
+        "when the network partitions, it must give up either consistency or availability"
+      ]
+    },
+    "seasons": {
+      "front": "What causes the seasons on Earth?",
+      "back": "The tilt of Earth's axis (about 23.5 degrees), which changes how directly sunlight hits each hemisphere over the year. Not the Earth's distance from the Sun.",
+      "points": [
+        "Earth's axis is tilted",
+        "The tilt changes how directly sunlight hits each hemisphere through the year",
+        "It is not caused by distance from the Sun"
+      ],
+      "quotes": [
+        "The tilt of Earth's axis",
+        "changes how directly sunlight hits each hemisphere over the year",
+        "Not the Earth's distance from the Sun"
+      ]
+    },
+    "austen": {
+      "front": "Who wrote Pride and Prejudice, and when was it published?",
+      "back": "Jane Austen, in 1813.",
+      "points": ["Jane Austen wrote it", "Published in 1813"],
+      "quotes": ["Jane Austen", "1813"]
+    },
+    "mito": {
+      "front": "What does a mitochondrion do?",
+      "back": "It produces most of the cell's ATP (its energy) through cellular respiration.",
+      "points": ["Produces the cell's energy (ATP)", "Does it through cellular respiration"],
+      "quotes": ["produces most of the cell's ATP (its energy)", "cellular respiration"]
+    },
+    "closure": {
+      "front": "What is a closure in JavaScript?",
+      "back": "A function bundled with the variables of the scope it was created in, which it keeps access to even after that outer function has returned.",
+      "points": [
+        "A function together with the variables from the scope where it was created",
+        "It keeps access to those variables after the outer function has returned"
+      ],
+      "quotes": [
+        "A function bundled with the variables of the scope it was created in",
+        "keeps access to even after that outer function has returned"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "srs-full",
+      "card": "srs",
+      "said": "okay so it's because you're actually pulling it out of your memory instead of just reading it again, and you do it right before you'd forget it, and the gaps keep getting longer each time",
+      "points": ["hit", "hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": [
+        "pulling it out of your memory instead of just reading it again",
+        "right before you'd forget it",
+        "the gaps keep getting longer each time"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "srs-partial",
+      "card": "srs",
+      "said": "um I think it's because you have to recall it yourself rather than reread it, that's the main thing",
+      "points": ["hit", "missed", "missed"],
+      "wrong": false,
+      "rating": 2,
+      "spans": ["recall it yourself rather than reread it", null, null],
+      "wrong_span": null
+    },
+    {
+      "id": "srs-wrong",
+      "card": "srs",
+      "said": "you see it more times overall so it sticks, and the reviews are spread out",
+      "points": ["missed", "partial", "partial"],
+      "wrong": true,
+      "rating": 1,
+      "spans": [null, "the reviews are spread out", "the reviews are spread out"],
+      "wrong_span": "you see it more times overall so it sticks"
+    },
+    {
+      "id": "srs-dunno",
+      "card": "srs",
+      "said": "I don't really know, brain psychology science or something",
+      "points": ["missed", "missed", "missed"],
+      "wrong": false,
+      "rating": 1,
+      "spans": [null, null, null],
+      "wrong_span": null
+    },
+    {
+      "id": "fsrs-full",
+      "card": "fsrs",
+      "said": "stability which is how long you'll remember it and difficulty which is how hard the card is",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": [
+        "stability which is how long you'll remember it",
+        "difficulty which is how hard the card is"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "fsrs-hedged",
+      "card": "fsrs",
+      "said": "uh is it stability and difficulty? I'm not sure what they mean exactly",
+      "points": ["partial", "partial"],
+      "wrong": false,
+      "rating": 2,
+      "spans": ["stability", "difficulty"],
+      "wrong_span": null
+    },
+    {
+      "id": "fsrs-swap",
+      "card": "fsrs",
+      "said": "stability is how hard the card is and difficulty is how long you remember it",
+      "points": ["partial", "partial"],
+      "wrong": true,
+      "rating": 2,
+      "spans": ["stability", "difficulty"],
+      "wrong_span": "stability is how hard the card is and difficulty is how long you remember it"
+    },
+    {
+      "id": "fsrs-misheard",
+      "card": "fsrs",
+      "said": "stabilty how long the memory lasts and the difficult tea how hard it is to learn",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": ["stabilty how long the memory lasts", "the difficult tea how hard it is to learn"],
+      "wrong_span": null
+    },
+    {
+      "id": "http-full",
+      "card": "http",
+      "said": "four oh one means you're not logged in or your credentials are bad, four oh three means you're logged in but you don't have permission",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": [
+        "four oh one means you're not logged in or your credentials are bad",
+        "four oh three means you're logged in but you don't have permission"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "http-reversed",
+      "card": "http",
+      "said": "401 is when you don't have permission and 403 is when you're not authenticated",
+      "points": ["missed", "missed"],
+      "wrong": true,
+      "rating": 1,
+      "spans": [null, null],
+      "wrong_span": "401 is when you don't have permission and 403 is when you're not authenticated"
+    },
+    {
+      "id": "http-half",
+      "card": "http",
+      "said": "401 is unauthorized like no token, and 403 is... something else, forbidden I guess",
+      "points": ["hit", "partial"],
+      "wrong": false,
+      "rating": 2,
+      "spans": ["401 is unauthorized like no token", "403 is... something else, forbidden"],
+      "wrong_span": null
+    },
+    {
+      "id": "http-ramble",
+      "card": "http",
+      "said": "okay so this one I always mix up, let me think, so you send a request, if there's no auth header at all or it's expired you get a 401, and then if you're authenticated fine but your role can't do that thing that's a 403, yeah",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 3,
+      "spans": [
+        "if there's no auth header at all or it's expired you get a 401",
+        "if you're authenticated fine but your role can't do that thing that's a 403"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "cap-full",
+      "card": "cap",
+      "said": "consistency availability partition tolerance, you can't have all three, and when there's a partition you pick consistency or availability",
+      "points": ["hit", "hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": [
+        "consistency availability partition tolerance",
+        "you can't have all three",
+        "when there's a partition you pick consistency or availability"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "cap-two",
+      "card": "cap",
+      "said": "you can only pick two out of consistency, availability and partition tolerance",
+      "points": ["hit", "hit", "missed"],
+      "wrong": false,
+      "rating": 2,
+      "spans": ["consistency, availability and partition tolerance", "you can only pick two", null],
+      "wrong_span": null
+    },
+    {
+      "id": "cap-wrong",
+      "card": "cap",
+      "said": "it's about consistency availability and performance, and you have to trade performance for consistency",
+      "points": ["partial", "missed", "missed"],
+      "wrong": true,
+      "rating": 1,
+      "spans": ["consistency availability", null, null],
+      "wrong_span": "performance, and you have to trade performance for consistency"
+    },
+    {
+      "id": "cap-misheard",
+      "card": "cap",
+      "said": "consistent see availability and partition tolerance can't all hold at once and during a network split you give up either consistent see or availability",
+      "points": ["hit", "hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": [
+        "consistent see availability and partition tolerance",
+        "can't all hold at once",
+        "during a network split you give up either consistent see or availability"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "seasons-full",
+      "card": "seasons",
+      "said": "the earth is tilted on its axis so through the year each hemisphere gets sunlight more or less directly, it's not about distance from the sun",
+      "points": ["hit", "hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": [
+        "the earth is tilted on its axis",
+        "each hemisphere gets sunlight more or less directly",
+        "it's not about distance from the sun"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "seasons-distance",
+      "card": "seasons",
+      "said": "the earth gets closer to the sun in summer and further away in winter",
+      "points": ["missed", "missed", "missed"],
+      "wrong": true,
+      "rating": 1,
+      "spans": [null, null, null],
+      "wrong_span": "the earth gets closer to the sun in summer and further away in winter"
+    },
+    {
+      "id": "seasons-tilt-only",
+      "card": "seasons",
+      "said": "it's the axial tilt",
+      "points": ["hit", "missed", "missed"],
+      "wrong": false,
+      "rating": 2,
+      "spans": ["the axial tilt", null, null],
+      "wrong_span": null
+    },
+    {
+      "id": "seasons-mixed",
+      "card": "seasons",
+      "said": "the tilt, so the sun's angle changes, and also partly because we're closer to the sun in summer",
+      "points": ["hit", "hit", "missed"],
+      "wrong": true,
+      "rating": 2,
+      "spans": ["the tilt", "the sun's angle changes", null],
+      "wrong_span": "partly because we're closer to the sun in summer"
+    },
+    {
+      "id": "austen-full",
+      "card": "austen",
+      "said": "jane austen eighteen thirteen",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": ["jane austen", "eighteen thirteen"],
+      "wrong_span": null
+    },
+    {
+      "id": "austen-year-off",
+      "card": "austen",
+      "said": "jane austen, around 1815 I think",
+      "points": ["hit", "missed"],
+      "wrong": true,
+      "rating": 2,
+      "spans": ["jane austen", null],
+      "wrong_span": "around 1815"
+    },
+    {
+      "id": "austen-bronte",
+      "card": "austen",
+      "said": "charlotte bronte in the 1800s",
+      "points": ["missed", "partial"],
+      "wrong": true,
+      "rating": 1,
+      "spans": [null, "in the 1800s"],
+      "wrong_span": "charlotte bronte"
+    },
+    {
+      "id": "austen-misheard",
+      "card": "austen",
+      "said": "jane often in 1813",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": ["jane often", "1813"],
+      "wrong_span": null
+    },
+    {
+      "id": "mito-full",
+      "card": "mito",
+      "said": "it makes ATP for the cell through cellular respiration, it's the powerhouse",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": ["it makes ATP for the cell", "through cellular respiration"],
+      "wrong_span": null
+    },
+    {
+      "id": "mito-powerhouse",
+      "card": "mito",
+      "said": "powerhouse of the cell lol",
+      "points": ["partial", "missed"],
+      "wrong": false,
+      "rating": 2,
+      "spans": ["powerhouse of the cell", null],
+      "wrong_span": null
+    },
+    {
+      "id": "mito-photo",
+      "card": "mito",
+      "said": "it makes energy for the cell using photosynthesis",
+      "points": ["hit", "missed"],
+      "wrong": true,
+      "rating": 2,
+      "spans": ["it makes energy for the cell", null],
+      "wrong_span": "using photosynthesis"
+    },
+    {
+      "id": "mito-dunno",
+      "card": "mito",
+      "said": "no idea, pass",
+      "points": ["missed", "missed"],
+      "wrong": false,
+      "rating": 1,
+      "spans": [null, null],
+      "wrong_span": null
+    },
+    {
+      "id": "closure-full",
+      "card": "closure",
+      "said": "a function that remembers the variables from where it was defined and can still use them after the outer function returns",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 4,
+      "spans": [
+        "a function that remembers the variables from where it was defined",
+        "can still use them after the outer function returns"
+      ],
+      "wrong_span": null
+    },
+    {
+      "id": "closure-partial",
+      "card": "closure",
+      "said": "a function inside another function that can see the outer variables",
+      "points": ["hit", "missed"],
+      "wrong": false,
+      "rating": 2,
+      "spans": ["a function inside another function that can see the outer variables", null],
+      "wrong_span": null
+    },
+    {
+      "id": "closure-wrong",
+      "card": "closure",
+      "said": "it's when you close a function with a semicolon so it stops running",
+      "points": ["missed", "missed"],
+      "wrong": true,
+      "rating": 1,
+      "spans": [null, null],
+      "wrong_span": "it's when you close a function with a semicolon so it stops running"
+    },
+    {
+      "id": "closure-hedged",
+      "card": "closure",
+      "said": "I think it's a function bundled with its lexical scope, so it keeps the variables even after the parent returned? something like that",
+      "points": ["hit", "hit"],
+      "wrong": false,
+      "rating": 3,
+      "spans": [
+        "a function bundled with its lexical scope",
+        "it keeps the variables even after the parent returned"
+      ],
+      "wrong_span": null
+    }
+  ]
+}

@@ -1,0 +1,738 @@
+{
+  "score": {
+    "strategy": "decomposed",
+    "model": "gemma4:12b-it-q4_K_M",
+    "cases": 32,
+    "invalid": 0,
+    "points_exact": 0.9078947368421053,
+    "points_hit_vs_not": 0.9605263157894737,
+    "wrong_acc": 0.96875,
+    "rating_exact": 0.90625,
+    "rating_within1": 0.96875,
+    "rating_by_rule_exact": 0.90625,
+    "secs_p50": 1.65,
+    "span_f1": 0.8634740537240536,
+    "span_verbatim": 1.0
+  },
+  "rows": [
+    {
+      "id": "srs-full",
+      "said": "okay so it's because you're actually pulling it out of your memory instead of just reading it again, and you do it right before you'd forget it, and the gaps keep getting longer each time",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "pulling it out of your memory instead of just reading it again",
+          "right before you'd forget it",
+          "the gaps keep getting longer each time"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "spans": [
+          "you're actually pulling it out of your memory",
+          "right before you'd forget it",
+          "the gaps keep getting longer each time"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 4.45
+    },
+    {
+      "id": "srs-partial",
+      "said": "um I think it's because you have to recall it yourself rather than reread it, that's the main thing",
+      "gold": {
+        "points": ["hit", "missed", "missed"],
+        "wrong": false,
+        "rating": 2,
+        "spans": ["recall it yourself rather than reread it", null, null],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "missed", "missed"],
+        "spans": ["you have to recall it yourself", null, null],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": true,
+        "rating": 2
+      },
+      "secs": 1.79
+    },
+    {
+      "id": "srs-wrong",
+      "said": "you see it more times overall so it sticks, and the reviews are spread out",
+      "gold": {
+        "points": ["missed", "partial", "partial"],
+        "wrong": true,
+        "rating": 1,
+        "spans": [null, "the reviews are spread out", "the reviews are spread out"],
+        "wrong_span": "you see it more times overall so it sticks"
+      },
+      "got": {
+        "points": ["missed", "missed", "partial"],
+        "spans": [null, null, "the reviews are spread out"],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 2
+      },
+      "secs": 1.66
+    },
+    {
+      "id": "srs-dunno",
+      "said": "I don't really know, brain psychology science or something",
+      "gold": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": false,
+        "rating": 1,
+        "spans": [null, null, null],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["missed", "missed", "missed"],
+        "spans": [null, null, null],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": true,
+        "rating": 1
+      },
+      "secs": 1.41
+    },
+    {
+      "id": "fsrs-full",
+      "said": "stability which is how long you'll remember it and difficulty which is how hard the card is",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "stability which is how long you'll remember it",
+          "difficulty which is how hard the card is"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": [
+          "stability which is how long you'll remember it",
+          "difficulty which is how hard the card is"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.68
+    },
+    {
+      "id": "fsrs-hedged",
+      "said": "uh is it stability and difficulty? I'm not sure what they mean exactly",
+      "gold": {
+        "points": ["partial", "partial"],
+        "wrong": false,
+        "rating": 2,
+        "spans": ["stability", "difficulty"],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["partial", "partial"],
+        "spans": ["stability", "difficulty"],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": true,
+        "rating": 2
+      },
+      "secs": 2.23
+    },
+    {
+      "id": "fsrs-swap",
+      "said": "stability is how hard the card is and difficulty is how long you remember it",
+      "gold": {
+        "points": ["partial", "partial"],
+        "wrong": true,
+        "rating": 2,
+        "spans": ["stability", "difficulty"],
+        "wrong_span": "stability is how hard the card is and difficulty is how long you remember it"
+      },
+      "got": {
+        "points": ["missed", "partial"],
+        "spans": [null, "difficulty is how long you remember it"],
+        "wrong": true,
+        "wrong_span": "stability is how hard the card is and difficulty is how long you remember it",
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 1.63
+    },
+    {
+      "id": "fsrs-misheard",
+      "said": "stabilty how long the memory lasts and the difficult tea how hard it is to learn",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "stabilty how long the memory lasts",
+          "the difficult tea how hard it is to learn"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": [
+          "stabilty how long the memory lasts",
+          "the difficult tea how hard it is to learn"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.61
+    },
+    {
+      "id": "http-full",
+      "said": "four oh one means you're not logged in or your credentials are bad, four oh three means you're logged in but you don't have permission",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "four oh one means you're not logged in or your credentials are bad",
+          "four oh three means you're logged in but you don't have permission"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": [
+          "four oh one means you're not logged in or your credentials are bad",
+          "four oh three means you're logged in but you don't have permission"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.69
+    },
+    {
+      "id": "http-reversed",
+      "said": "401 is when you don't have permission and 403 is when you're not authenticated",
+      "gold": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "rating": 1,
+        "spans": [null, null],
+        "wrong_span": "401 is when you don't have permission and 403 is when you're not authenticated"
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "spans": [null, null],
+        "wrong": true,
+        "wrong_span": "401 is when you don't have permission and 403 is when you're not authenticated",
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 1.29
+    },
+    {
+      "id": "http-half",
+      "said": "401 is unauthorized like no token, and 403 is... something else, forbidden I guess",
+      "gold": {
+        "points": ["hit", "partial"],
+        "wrong": false,
+        "rating": 2,
+        "spans": ["401 is unauthorized like no token", "403 is... something else, forbidden"],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "partial"],
+        "spans": [
+          "401 is unauthorized like no token",
+          "403 is... something else, forbidden I guess"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": true,
+        "rating": 2
+      },
+      "secs": 1.48
+    },
+    {
+      "id": "http-ramble",
+      "said": "okay so this one I always mix up, let me think, so you send a request, if there's no auth header at all or it's expired you get a 401, and then if you're authenticated fine but your role can't do that thing that's a 403, yeah",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 3,
+        "spans": [
+          "if there's no auth header at all or it's expired you get a 401",
+          "if you're authenticated fine but your role can't do that thing that's a 403"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": [
+          "if there's no auth header at all or it's expired you get a 401",
+          "if you're authenticated fine but your role can't do that thing that's a 403"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": true,
+        "rating": 3
+      },
+      "secs": 1.9
+    },
+    {
+      "id": "cap-full",
+      "said": "consistency availability partition tolerance, you can't have all three, and when there's a partition you pick consistency or availability",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "consistency availability partition tolerance",
+          "you can't have all three",
+          "when there's a partition you pick consistency or availability"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "spans": [
+          "consistency availability partition tolerance",
+          "you can't have all three",
+          "when there's a partition you pick consistency or availability"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 2.7
+    },
+    {
+      "id": "cap-two",
+      "said": "you can only pick two out of consistency, availability and partition tolerance",
+      "gold": {
+        "points": ["hit", "hit", "missed"],
+        "wrong": false,
+        "rating": 2,
+        "spans": [
+          "consistency, availability and partition tolerance",
+          "you can only pick two",
+          null
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "spans": [
+          "consistency, availability and partition tolerance",
+          "only pick two",
+          "you can only pick two out of consistency, availability and partition tolerance"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 2.21
+    },
+    {
+      "id": "cap-wrong",
+      "said": "it's about consistency availability and performance, and you have to trade performance for consistency",
+      "gold": {
+        "points": ["partial", "missed", "missed"],
+        "wrong": true,
+        "rating": 1,
+        "spans": ["consistency availability", null, null],
+        "wrong_span": "performance, and you have to trade performance for consistency"
+      },
+      "got": {
+        "points": ["partial", "missed", "missed"],
+        "spans": ["consistency availability and performance", null, null],
+        "wrong": true,
+        "wrong_span": "performance, and you have to trade performance for consistency",
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 1.96
+    },
+    {
+      "id": "cap-misheard",
+      "said": "consistent see availability and partition tolerance can't all hold at once and during a network split you give up either consistent see or availability",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "consistent see availability and partition tolerance",
+          "can't all hold at once",
+          "during a network split you give up either consistent see or availability"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "spans": [
+          "consistent see availability and partition tolerance",
+          "can't all hold at once",
+          "during a network split you give up either consistent see or availability"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 2.32
+    },
+    {
+      "id": "seasons-full",
+      "said": "the earth is tilted on its axis so through the year each hemisphere gets sunlight more or less directly, it's not about distance from the sun",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "the earth is tilted on its axis",
+          "each hemisphere gets sunlight more or less directly",
+          "it's not about distance from the sun"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "spans": [
+          "the earth is tilted on its axis",
+          "each hemisphere gets sunlight more or less directly",
+          "it's not about distance from the sun"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 2.06
+    },
+    {
+      "id": "seasons-distance",
+      "said": "the earth gets closer to the sun in summer and further away in winter",
+      "gold": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": true,
+        "rating": 1,
+        "spans": [null, null, null],
+        "wrong_span": "the earth gets closer to the sun in summer and further away in winter"
+      },
+      "got": {
+        "points": ["missed", "missed", "missed"],
+        "spans": [null, null, null],
+        "wrong": true,
+        "wrong_span": "the earth gets closer to the sun in summer and further away in winter",
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 1.7
+    },
+    {
+      "id": "seasons-tilt-only",
+      "said": "it's the axial tilt",
+      "gold": {
+        "points": ["hit", "missed", "missed"],
+        "wrong": false,
+        "rating": 2,
+        "spans": ["the axial tilt", null, null],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "missed", "missed"],
+        "spans": ["it's the axial tilt", null, null],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 2
+      },
+      "secs": 1.71
+    },
+    {
+      "id": "seasons-mixed",
+      "said": "the tilt, so the sun's angle changes, and also partly because we're closer to the sun in summer",
+      "gold": {
+        "points": ["hit", "hit", "missed"],
+        "wrong": true,
+        "rating": 2,
+        "spans": ["the tilt", "the sun's angle changes", null],
+        "wrong_span": "partly because we're closer to the sun in summer"
+      },
+      "got": {
+        "points": ["hit", "partial", "missed"],
+        "spans": ["the tilt", "the sun's angle changes", null],
+        "wrong": true,
+        "wrong_span": "and also partly because we're closer to the sun in summer",
+        "hedged": false,
+        "rating": 2
+      },
+      "secs": 1.94
+    },
+    {
+      "id": "austen-full",
+      "said": "jane austen eighteen thirteen",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": ["jane austen", "eighteen thirteen"],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": ["jane austen", "eighteen thirteen"],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.38
+    },
+    {
+      "id": "austen-year-off",
+      "said": "jane austen, around 1815 I think",
+      "gold": {
+        "points": ["hit", "missed"],
+        "wrong": true,
+        "rating": 2,
+        "spans": ["jane austen", null],
+        "wrong_span": "around 1815"
+      },
+      "got": {
+        "points": ["hit", "partial"],
+        "spans": ["jane austen", "around 1815 I think"],
+        "wrong": true,
+        "wrong_span": "around 1815 I think",
+        "hedged": true,
+        "rating": 2
+      },
+      "secs": 1.47
+    },
+    {
+      "id": "austen-bronte",
+      "said": "charlotte bronte in the 1800s",
+      "gold": {
+        "points": ["missed", "partial"],
+        "wrong": true,
+        "rating": 1,
+        "spans": [null, "in the 1800s"],
+        "wrong_span": "charlotte bronte"
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "spans": [null, null],
+        "wrong": true,
+        "wrong_span": "charlotte bronte in the 1800s",
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 1.21
+    },
+    {
+      "id": "austen-misheard",
+      "said": "jane often in 1813",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": ["jane often", "1813"],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": ["jane", "1813"],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.27
+    },
+    {
+      "id": "mito-full",
+      "said": "it makes ATP for the cell through cellular respiration, it's the powerhouse",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": ["it makes ATP for the cell", "through cellular respiration"],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": ["it makes ATP for the cell", "through cellular respiration"],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.45
+    },
+    {
+      "id": "mito-powerhouse",
+      "said": "powerhouse of the cell lol",
+      "gold": {
+        "points": ["partial", "missed"],
+        "wrong": false,
+        "rating": 2,
+        "spans": ["powerhouse of the cell", null],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "missed"],
+        "spans": ["powerhouse of the cell", null],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 2
+      },
+      "secs": 1.17
+    },
+    {
+      "id": "mito-photo",
+      "said": "it makes energy for the cell using photosynthesis",
+      "gold": {
+        "points": ["hit", "missed"],
+        "wrong": true,
+        "rating": 2,
+        "spans": ["it makes energy for the cell", null],
+        "wrong_span": "using photosynthesis"
+      },
+      "got": {
+        "points": ["hit", "missed"],
+        "spans": ["it makes energy for the cell", null],
+        "wrong": true,
+        "wrong_span": "using photosynthesis",
+        "hedged": false,
+        "rating": 2
+      },
+      "secs": 1.35
+    },
+    {
+      "id": "mito-dunno",
+      "said": "no idea, pass",
+      "gold": {
+        "points": ["missed", "missed"],
+        "wrong": false,
+        "rating": 1,
+        "spans": [null, null],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "spans": [null, null],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.95
+    },
+    {
+      "id": "closure-full",
+      "said": "a function that remembers the variables from where it was defined and can still use them after the outer function returns",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4,
+        "spans": [
+          "a function that remembers the variables from where it was defined",
+          "can still use them after the outer function returns"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": [
+          "a function that remembers the variables from where it was defined",
+          "can still use them after the outer function returns"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.71
+    },
+    {
+      "id": "closure-partial",
+      "said": "a function inside another function that can see the outer variables",
+      "gold": {
+        "points": ["hit", "missed"],
+        "wrong": false,
+        "rating": 2,
+        "spans": ["a function inside another function that can see the outer variables", null],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "missed"],
+        "spans": ["a function inside another function", null],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": false,
+        "rating": 2
+      },
+      "secs": 1.28
+    },
+    {
+      "id": "closure-wrong",
+      "said": "it's when you close a function with a semicolon so it stops running",
+      "gold": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "rating": 1,
+        "spans": [null, null],
+        "wrong_span": "it's when you close a function with a semicolon so it stops running"
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "spans": [null, null],
+        "wrong": true,
+        "wrong_span": "when you close a function with a semicolon so it stops running",
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 1.36
+    },
+    {
+      "id": "closure-hedged",
+      "said": "I think it's a function bundled with its lexical scope, so it keeps the variables even after the parent returned? something like that",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 3,
+        "spans": [
+          "a function bundled with its lexical scope",
+          "it keeps the variables even after the parent returned"
+        ],
+        "wrong_span": null
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "spans": [
+          "a function bundled with its lexical scope",
+          "it keeps the variables even after the parent returned"
+        ],
+        "wrong": false,
+        "wrong_span": null,
+        "hedged": true,
+        "rating": 3
+      },
+      "secs": 1.64
+    }
+  ]
+}

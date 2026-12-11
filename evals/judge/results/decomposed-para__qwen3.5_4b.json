@@ -1,0 +1,497 @@
+{
+  "score": {
+    "strategy": "decomposed",
+    "model": "qwen3.5:4b",
+    "cases": 32,
+    "invalid": 0,
+    "points_exact": 0.7763157894736842,
+    "points_hit_vs_not": 0.868421052631579,
+    "wrong_acc": 0.9375,
+    "rating_exact": 0.78125,
+    "rating_within1": 0.875,
+    "rating_by_rule_exact": 0.78125,
+    "secs_p50": 0.845
+  },
+  "rows": [
+    {
+      "id": "srs-full",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.08
+    },
+    {
+      "id": "srs-partial",
+      "gold": {
+        "points": ["hit", "missed", "missed"],
+        "wrong": false,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "missed", "missed"],
+        "wrong": false,
+        "hedged": true,
+        "rating": 2
+      },
+      "secs": 1.03
+    },
+    {
+      "id": "srs-wrong",
+      "gold": {
+        "points": ["missed", "partial", "partial"],
+        "wrong": true,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.94
+    },
+    {
+      "id": "srs-dunno",
+      "gold": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": false,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.95
+    },
+    {
+      "id": "fsrs-full",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.78
+    },
+    {
+      "id": "fsrs-hedged",
+      "gold": {
+        "points": ["partial", "partial"],
+        "wrong": false,
+        "rating": 2
+      },
+      "got": {
+        "points": ["missed", "hit"],
+        "wrong": false,
+        "hedged": true,
+        "rating": 2
+      },
+      "secs": 0.8
+    },
+    {
+      "id": "fsrs-swap",
+      "gold": {
+        "points": ["partial", "partial"],
+        "wrong": true,
+        "rating": 2
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.86
+    },
+    {
+      "id": "fsrs-misheard",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.82
+    },
+    {
+      "id": "http-full",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.91
+    },
+    {
+      "id": "http-reversed",
+      "gold": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.8
+    },
+    {
+      "id": "http-half",
+      "gold": {
+        "points": ["hit", "partial"],
+        "wrong": false,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": true,
+        "rating": 3
+      },
+      "secs": 0.72
+    },
+    {
+      "id": "http-ramble",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 3
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": true,
+        "rating": 3
+      },
+      "secs": 0.61
+    },
+    {
+      "id": "cap-full",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.12
+    },
+    {
+      "id": "cap-two",
+      "gold": {
+        "points": ["hit", "hit", "missed"],
+        "wrong": false,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.01
+    },
+    {
+      "id": "cap-wrong",
+      "gold": {
+        "points": ["partial", "missed", "missed"],
+        "wrong": true,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.95
+    },
+    {
+      "id": "cap-misheard",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.97
+    },
+    {
+      "id": "seasons-full",
+      "gold": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 1.02
+    },
+    {
+      "id": "seasons-distance",
+      "gold": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": true,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 1.1
+    },
+    {
+      "id": "seasons-tilt-only",
+      "gold": {
+        "points": ["hit", "missed", "missed"],
+        "wrong": false,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.94
+    },
+    {
+      "id": "seasons-mixed",
+      "gold": {
+        "points": ["hit", "hit", "missed"],
+        "wrong": true,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 2
+      },
+      "secs": 0.9
+    },
+    {
+      "id": "austen-full",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.83
+    },
+    {
+      "id": "austen-year-off",
+      "gold": {
+        "points": ["hit", "missed"],
+        "wrong": true,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "missed"],
+        "wrong": false,
+        "hedged": true,
+        "rating": 2
+      },
+      "secs": 0.89
+    },
+    {
+      "id": "austen-bronte",
+      "gold": {
+        "points": ["missed", "partial"],
+        "wrong": true,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.77
+    },
+    {
+      "id": "austen-misheard",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.85
+    },
+    {
+      "id": "mito-full",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.79
+    },
+    {
+      "id": "mito-powerhouse",
+      "gold": {
+        "points": ["partial", "missed"],
+        "wrong": false,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.8
+    },
+    {
+      "id": "mito-photo",
+      "gold": {
+        "points": ["hit", "missed"],
+        "wrong": true,
+        "rating": 2
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.8
+    },
+    {
+      "id": "mito-dunno",
+      "gold": {
+        "points": ["missed", "missed"],
+        "wrong": false,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.78
+    },
+    {
+      "id": "closure-full",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 4
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.84
+    },
+    {
+      "id": "closure-partial",
+      "gold": {
+        "points": ["hit", "missed"],
+        "wrong": false,
+        "rating": 2
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": false,
+        "rating": 4
+      },
+      "secs": 0.8
+    },
+    {
+      "id": "closure-wrong",
+      "gold": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "rating": 1
+      },
+      "got": {
+        "points": ["missed", "missed"],
+        "wrong": true,
+        "hedged": false,
+        "rating": 1
+      },
+      "secs": 0.72
+    },
+    {
+      "id": "closure-hedged",
+      "gold": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "rating": 3
+      },
+      "got": {
+        "points": ["hit", "hit"],
+        "wrong": false,
+        "hedged": true,
+        "rating": 3
+      },
+      "secs": 0.82
+    }
+  ]
+}
