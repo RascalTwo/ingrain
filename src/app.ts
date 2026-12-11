@@ -490,6 +490,8 @@ function reveal(said: string, picked?: boolean) {
     b.addEventListener("click", () => grade(r));
     $("#rating").append(b);
   }
+  // The answer box just hid, taking focus with it: hand it to the suggestion so Enter accepts it.
+  $("#rating").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   hint();
 }
 
@@ -1196,8 +1198,17 @@ document.addEventListener("keydown", (e) => {
 });
 $("#answer").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
+  e.preventDefault(); // or this same Enter also presses the rating button reveal() just focused
   if (revealed) grade(Rating.Good);
   else reveal($input("#answer").value);
+});
+$("#rating").addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const buttons = [...$("#rating").querySelectorAll("button")];
+  const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  buttons[Math.min(buttons.length - 1, Math.max(0, i + step))]?.focus();
 });
 $("#mic").addEventListener("click", toggleMic);
 $("#export").addEventListener("click", () => {

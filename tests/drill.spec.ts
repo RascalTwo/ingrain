@@ -29,6 +29,8 @@ import {
   recognitionEvent,
   daysAgo,
   deferred,
+  AGAIN,
+  HARD,
   GOOD,
   EASY,
   type DrillPage,
@@ -189,6 +191,23 @@ test.describe("the demo deck", () => {
     // Easy is what was saved, and the card leaves "learning" for a review bucket (Easy graduates at once)
     expect((await savedLog(page)).map(([, , r]) => r)).toEqual([EASY]);
     expect((await buckets(page))["learning"]).toBe(0);
+  });
+
+  test("should grade from the keyboard: Enter takes the suggestion, arrows move to another rating", async ({
+    page: pw,
+  }) => {
+    const page = await started(pw);
+
+    await giveUp(page);
+    await page.keyboard.press("Enter");
+    await giveUp(page);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+
+    // giving up suggests Again: Enter saves it; one arrow right is Hard
+    await expect
+      .poll(async () => (await savedLog(page)).map(([, , r]) => r))
+      .toEqual([AGAIN, HARD]);
   });
 
   test("should say nothing is due once every card has been graded", async ({ page: pw }) => {
