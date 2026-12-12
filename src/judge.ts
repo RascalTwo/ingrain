@@ -13,7 +13,7 @@ export interface Judgement {
 }
 export type Step = "endpoint" | "claude" | "none";
 
-/** A name or a short term is the matcher's job (nearest of the deck's answers); a sentence is the judge's. */
+/** A sentence answer is always the judge's; a shorter one only when the matcher (nearest of the deck's answers) rejects it. */
 export const judgeable = (answer: string): boolean => answer.trim().split(/\s+/u).length >= 4;
 
 const esc = (s: string) => s.replaceAll(/[&<>"']/gu, (c) => `&#${c.codePointAt(0)};`);

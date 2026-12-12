@@ -404,24 +404,31 @@ let judging: {
   front: string;
   back: string;
   phrases: Promise<string[] | null>;
+  /** A sentence answer is always judged; a short one only when the matcher says it's wrong. */
+  always: boolean;
   id?: number;
 } | null = null;
 
 function startJudging(card: CardItem) {
   judging = null;
   const back = (card.note.fields[card.tpl.answerField] ?? "").trim();
-  if (!judgeOn || card.tpl.pick || !judgeable(back)) return;
+  if (!judgeOn || card.tpl.pick || !back) return;
   const front = $("#front").textContent.trim();
+  const always = judgeable(back);
   judging = {
     card: card.id,
     front,
     back,
-    phrases: authed("/api/judge/phrases", {
-      method: "POST",
-      body: JSON.stringify({ front, back, session }),
-    })
-      .then(async (r) => ((await r.json()) as { phrases: string[] }).phrases)
-      .catch(() => null),
+    always,
+    // A short answer is one key point: itself. Only a sentence needs its key phrases pulled.
+    phrases: always
+      ? authed("/api/judge/phrases", {
+          method: "POST",
+          body: JSON.stringify({ front, back, session }),
+        })
+          .then(async (r) => ((await r.json()) as { phrases: string[] }).phrases)
+          .catch(() => null)
+      : Promise.resolve([back]),
   };
 }
 
@@ -574,7 +581,9 @@ function reveal(said: string, picked?: boolean) {
   // The answer box just hid, taking focus with it: hand it to the suggestion so Enter accepts it.
   $("#rating").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
   hint();
-  if (picked === undefined && said.trim()) fire(judgeNow(said.trim()));
+  // The matcher is instant and exact on short answers it accepts; anything else gets the AI judge.
+  if (picked === undefined && said.trim() && (judging?.always || !right))
+    fire(judgeNow(said.trim()));
 }
 
 function grade(rating: Grade) {

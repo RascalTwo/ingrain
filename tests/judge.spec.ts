@@ -77,7 +77,7 @@ test.describe("the AI judge", () => {
     expect(await suggested(page)).toBe("Good");
   });
 
-  test("should leave name-length answers to the matcher, and send nothing when the judge is off", async ({
+  test("should leave a short answer the matcher accepts to it, and send nothing when the judge is off", async ({
     page: pw,
   }) => {
     const page = await open(pw, { judge: { settings: { hasClaude: true } } });
@@ -91,6 +91,35 @@ test.describe("the AI judge", () => {
     await expect(off.locator("#judgeBox")).toBeHidden();
     await answer(off, "a note times a template");
     expect(off.server.judge).toEqual([]);
+  });
+
+  test("should judge a short answer the matcher rejects, as one key point, without pulling phrases", async ({
+    page: pw,
+  }) => {
+    const page = await open(pw, {
+      judge: {
+        settings: { hasClaude: true },
+        judgement: {
+          points: ["hit"],
+          spans: ["fields with structure"],
+          wrong: false,
+          wrongSpan: null,
+          hedged: false,
+          rating: 4,
+        },
+      },
+    });
+    await ready(page);
+
+    await answer(page, "fields with structure");
+
+    await expect(page.locator("#judged")).toContainText("1 of 1 key point");
+    expect(await suggested(page)).toBe("Easy");
+    expect(page.server.judge.map((j) => j.route)).toEqual(["judge"]);
+    expect(page.server.judge[0]?.body).toMatchObject({
+      back: "Structured fields",
+      phrases: ["Structured fields"],
+    });
   });
 
   test("should save settings without ever showing a saved token again", async ({ page: pw }) => {
