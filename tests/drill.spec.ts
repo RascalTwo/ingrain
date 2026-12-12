@@ -735,6 +735,8 @@ test.describe("the goal", () => {
     t.setHours(9, 0, 0, 0);
     return t.getTime();
   };
+  /** What the summary says is left: whole days, rounded up, as the page counts them. */
+  const left = (by: number) => `${Math.ceil((by - Date.now()) / DAY)} days left`;
   const setGoal = async (page: DrillPage, retention: string, by: number | null) => {
     await page.locator("#goalBox summary").click();
     await page.locator("#gRetention").fill(retention);
@@ -757,7 +759,8 @@ test.describe("the goal", () => {
     await page.locator("#gSave").click();
 
     await expect(page.locator("#gSays")).toHaveText("saved");
-    await expect(page.locator("#goalSummary")).toContainText(/^Goal: 95% by .+ \(10 days left\)$/u);
+    await expect(page.locator("#goalSummary")).toContainText(/^Goal: 95% by /u);
+    await expect(page.locator("#goalSummary")).toContainText(`(${left(by)})`);
     const want = {
       goal: { retention: 0.95, by },
       fsrs: { enable_fuzz: false, learning_steps: ["1m", "1h"] },
@@ -787,7 +790,8 @@ test.describe("the goal", () => {
     const by = inDays(30);
     const page = await started(pw, { settings: { demo: { goal: { retention: 0.9, by } } } });
 
-    await expect(page.locator("#goalSummary")).toContainText(/^Goal: 90% by .+ \(30 days left\)$/u);
+    await expect(page.locator("#goalSummary")).toContainText(/^Goal: 90% by /u);
+    await expect(page.locator("#goalSummary")).toContainText(`(${left(by)})`);
     await expect.poll(() => savedSettings(page)).toEqual({ goal: { retention: 0.9, by } });
   });
 
