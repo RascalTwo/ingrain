@@ -65,6 +65,7 @@ const SHELL = `
     <div id="front" part="front"></div>
     <div id="back" part="back" class="hidden"></div>
     <div id="verdict" class="verdict"></div>
+    <slot name="judged"></slot>
     <input id="answer" part="answer" placeholder="Your answer (Enter to reveal)" aria-label="Your answer"
            autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="hint" id="hint"></div>
@@ -85,9 +86,13 @@ const RATINGS = [
  * - Attribute `src`: a deck JSON URL to load (or set `.deck`).
  * - Properties: `.deck`, `.schedule` (a core {@link Schedule}; one is made if none is given), `.cards` (the cards in
  *   play: every card of the deck unless the host narrows it, a tag filter for instance).
- * - Events (bubbling): `change` (the log grew: save `e.detail.log`), `shown` (`detail.card`), `review`
- *   (`detail.card`, `detail.rating`, `detail.event`), `done` (nothing is due or new), `error` (`detail.message`).
- * - Slot `done`: what to show when nothing is due.
+ * - Events (bubbling): `change` (the log grew: save `e.detail.log`), `shown` (`detail.card`, and `detail.front`,
+ *   its front as text), `reveal` (the answer is in: `detail.card`, `detail.said`, `detail.right`, the matcher's
+ *   verdict, and `detail.picked`, true for a pick card), `review` (`detail.card`, `detail.rating`, `detail.event`),
+ *   `done` (nothing is due or new), `error` (`detail.message`).
+ * - Slots: `done`, what to show when nothing is due; `judged`, anything the host shows under the verdict.
+ * - A host with its own judge (the Ingrain app's AI judge) listens for `reveal` and calls `suggest()`; a host
+ *   without one does nothing and the matcher's suggestion stands.
  */
 export class IngrainDrill extends HTMLElement {
   static readonly observedAttributes = ["src"];
@@ -178,6 +183,25 @@ export class IngrainDrill extends HTMLElement {
     return this.#current;
   }
 
+  /** Whether the card on screen has been answered and is waiting for a rating. */
+  get revealed(): boolean {
+    return this.#revealed;
+  }
+
+  /** Replace the matcher's suggestion with a judge's: clear its verdict and move the highlight (and Enter) to
+   *  `rating`. Does nothing, and returns false, once `cardId` is no longer the card waiting for a rating. */
+  suggest(cardId: string, rating: Grade): boolean {
+    if (!this.#revealed || this.#current?.id !== cardId) return false;
+    this.#$("verdict").textContent = "";
+    const buttons = [...this.#$("rating").querySelectorAll("button")];
+    buttons.forEach((b, i) => {
+      if (i === rating - 1) b.setAttribute("aria-pressed", "true");
+      else b.removeAttribute("aria-pressed");
+    });
+    buttons[rating - 1]?.focus();
+    return true;
+  }
+
   /** Show the next card now (after the host changed the schedule's log or settings, say). */
   next(): void {
     this.#refresh = false;
@@ -229,7 +253,7 @@ export class IngrainDrill extends HTMLElement {
     this.#$("answer").classList.toggle("hidden", this.#choices.length > 0);
     if (this.#choices.length === 0) this.#$("answer").focus();
     this.#hint();
-    this.#fire("shown", { card });
+    this.#fire("shown", { card, front: this.#$("front").textContent.trim() });
   }
 
   #choiceGrid(field: string) {
@@ -294,6 +318,7 @@ export class IngrainDrill extends HTMLElement {
     // The answer box just hid, taking focus with it: hand it to the suggestion so Enter accepts it.
     this.#$("rating").querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
     this.#hint();
+    this.#fire("reveal", { card, said, right, picked: picked !== undefined });
   }
 
   #grade(rating: Grade) {

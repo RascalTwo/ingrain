@@ -28,6 +28,7 @@ import {
 } from "./core/index.ts";
 import { must } from "./core/must.ts";
 import "./element/index.ts";
+import { judgeable, judgementView, type Judgement, type Step } from "./judge.ts";
 import DEMO from "./demo-deck.json";
 
 interface Recent {
@@ -565,6 +566,189 @@ $("#saveDeck").addEventListener("click", () => {
   );
 });
 
+// ─── the AI judge (server/judge.ts): sentence answers, judged point by point ──
+// Not part of the library: <ingrain-drill> fires `reveal`, this page asks the server, and `drill.suggest()` moves the
+// suggestion. The key phrases are pulled when the card is shown, while you answer (that also wakes the model); the
+// matcher's suggestion stands until a judgement arrives, and stays if none does.
+let judgeOn = false;
+const session = crypto.randomUUID();
+let judging: {
+  card: string;
+  front: string;
+  back: string;
+  phrases: Promise<string[] | null>;
+  /** A sentence answer is always judged; a short one only when the matcher says it's wrong. */
+  always: boolean;
+  id?: number;
+} | null = null;
+/** The card on screen and its front as text, for judging a card shown before the settings arrived. */
+let shown: { card: Card; front: string } | null = null;
+
+function startJudging(card: Card, front: string) {
+  judging = null;
+  const back = (card.note.fields[card.tpl.answerField] ?? "").trim();
+  if (!judgeOn || card.tpl.pick || !back) return;
+  const always = judgeable(back);
+  judging = {
+    card: card.id,
+    front,
+    back,
+    always,
+    // A short answer is one key point: itself. Only a sentence needs its key phrases pulled.
+    phrases: always
+      ? authed("/api/judge/phrases", {
+          method: "POST",
+          body: JSON.stringify({ front, back, session }),
+        })
+          .then(async (r) => ((await r.json()) as { phrases: string[] }).phrases)
+          .catch(() => null)
+      : Promise.resolve([back]),
+  };
+}
+
+async function judgeNow(said: string) {
+  const j = judging;
+  if (!j) return;
+  const still = () => judging === j && drill.revealed && drill.card?.id === j.card;
+  $("#judged").innerHTML = `<div class="sub">Judging your answer…</div>`;
+  const phrases = await j.phrases;
+  const res = phrases
+    ? await authed("/api/judge", {
+        method: "POST",
+        body: JSON.stringify({
+          front: j.front,
+          back: j.back,
+          phrases,
+          said,
+          session,
+          deck: deck.id,
+          card: j.card,
+        }),
+      })
+        .then(
+          async (r) =>
+            (await r.json()) as { judgement: Judgement | null; step: Step; id: number | null },
+        )
+        .catch(() => null)
+    : null;
+  if (!still()) return;
+  if (!phrases || !res?.judgement) {
+    $("#judged").innerHTML =
+      `<div class="sub">The AI judge couldn't judge this one; the suggestion is the matcher's.</div>`;
+    return;
+  }
+  if (res.id !== null) j.id = res.id;
+  $("#judged").innerHTML = judgementView(j.back, said, phrases, res.judgement, res.step);
+  drill.suggest(j.card, res.judgement.rating);
+}
+
+drill.addEventListener("shown", (e) => {
+  shown = (e as CustomEvent<{ card: Card; front: string }>).detail;
+  $("#judged").innerHTML = "";
+  startJudging(shown.card, shown.front);
+});
+drill.addEventListener("reveal", (e) => {
+  const { said, right, picked } = (
+    e as CustomEvent<{ said: string; right: boolean; picked: boolean }>
+  ).detail;
+  // The matcher is instant and exact on short answers it accepts; anything else gets the AI judge.
+  if (!picked && said.trim() && (judging?.always || !right)) fire(judgeNow(said.trim()));
+});
+drill.addEventListener("review", (e) => {
+  const judged = judging?.id;
+  judging = null;
+  if (judged)
+    fire(
+      authed(`/api/judge/${judged}/rating`, {
+        method: "POST",
+        body: JSON.stringify({ rating: (e as CustomEvent<{ rating: number }>).detail.rating }),
+      }).catch(() => undefined),
+    );
+});
+drill.addEventListener("done", () => {
+  shown = null;
+  judging = null;
+  $("#judged").innerHTML = "";
+});
+
+// ─── AI judge settings ───────────────────────────────────────────────────────
+interface JudgeSettings {
+  allowed: boolean;
+  url: string;
+  model: string;
+  extra: string;
+  hasKey: boolean;
+  hasClaude: boolean;
+}
+const jSays = (m: string) => {
+  $("#jSays").textContent = m;
+};
+function drawJudge(s: JudgeSettings | null) {
+  $("#judgeBox").hidden = !s?.allowed;
+  judgeOn = !!s?.allowed && (!!(s.url && s.model) || s.hasClaude);
+  // The first card can be on screen before the settings arrive.
+  if (shown && !drill.revealed && judging?.card !== shown.card.id)
+    startJudging(shown.card, shown.front);
+  if (!s?.allowed) return;
+  $input("#jUrl").value = s.url;
+  $input("#jModel").value = s.model;
+  ($("#jExtra") as HTMLTextAreaElement).value = s.extra;
+  $input("#jKey").value = "";
+  $input("#jKey").placeholder = s.hasKey ? "saved (type to replace)" : "none";
+  $input("#jClaude").value = "";
+  $input("#jClaude").placeholder = s.hasClaude ? "saved (type to replace)" : "none";
+}
+async function loadJudge() {
+  if (!account()) return drawJudge(null);
+  drawJudge(
+    await authed("/api/judge/settings")
+      .then(async (r) => (await r.json()) as JudgeSettings)
+      .catch(() => null),
+  );
+}
+async function saveJudge(body: object) {
+  const r = await authed("/api/judge/settings", { method: "PUT", body: JSON.stringify(body) });
+  drawJudge((await r.json()) as JudgeSettings);
+}
+$("#jSave").addEventListener("click", () => {
+  const key = $input("#jKey").value.trim();
+  const claude = $input("#jClaude").value.trim();
+  fire(
+    saveJudge({
+      url: $input("#jUrl").value.trim(),
+      model: $input("#jModel").value.trim(),
+      extra: ($("#jExtra") as HTMLTextAreaElement).value.trim(),
+      ...(key ? { key } : {}),
+      ...(claude ? { claude } : {}),
+    })
+      .then(() => jSays("saved"))
+      .catch((e: unknown) => jSays(`couldn't save (${errMessage(e)})`)),
+  );
+});
+$("#jForget").addEventListener("click", () => {
+  fire(
+    saveJudge({ key: null, claude: null })
+      .then(() => jSays("tokens forgotten"))
+      .catch((e: unknown) => jSays(`couldn't forget them (${errMessage(e)})`)),
+  );
+});
+$("#jTest").addEventListener("click", () => {
+  jSays("testing…");
+  type Probe = { ok: boolean; ms: number; detail: string } | null;
+  const line = (name: string, p: Probe) =>
+    p
+      ? `${p.ok ? "✓" : "✗"} ${name} ${(p.ms / 1000).toFixed(1)} s (${p.detail})`
+      : `${name}: not set`;
+  fire(
+    authed("/api/judge/test", { method: "POST" })
+      .then(async (r) => {
+        const t = (await r.json()) as { endpoint: Probe; claude: Probe };
+        jSays(`${line("endpoint", t.endpoint)} · ${line("Claude", t.claude)}`);
+      })
+      .catch((e: unknown) => jSays(`couldn't test (${errMessage(e)})`)),
+  );
+});
+
 async function startAccount() {
   config = await loadConfig();
   if (config)
@@ -574,7 +758,7 @@ async function startAccount() {
       syncSays(errMessage(e));
     }
   drawAccount();
-  await Promise.all([syncNow(), drawLibrary(), pullSettingsSafely()]);
+  await Promise.all([syncNow(), drawLibrary(), pullSettingsSafely(), loadJudge()]);
 }
 
 fire(loadDeck(DEMO));

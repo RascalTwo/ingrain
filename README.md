@@ -30,7 +30,7 @@ const next = schedule.next([{ id: "skill:mcp" }, { id: "skill:agents", weight: 2
 schedule.review(next.id, Rating.Good);
 ```
 
-Any ts-fsrs setting passes through (`new Schedule({ fsrs: { request_retention: 0.92 } })`, or a function of the review's time). Theme the element with `--ingrain-*` custom properties and `::part()`. API reference and a minimal host: <https://ingrain.rascaltwo.com/docs/api/> and <https://ingrain.rascaltwo.com/docs/demo/>.
+Any ts-fsrs setting passes through (`new Schedule({ fsrs: { request_retention: 0.92 } })`, or a function of the review's time). Theme the element with `--ingrain-*` custom properties and `::part()`. To bring your own answer judge, listen for the element's `reveal` event and call `drill.suggest(cardId, rating)`; without one, the closed-set matcher suggests the rating. API reference and a minimal host: <https://ingrain.rascaltwo.com/docs/api/> and <https://ingrain.rascaltwo.com/docs/demo/>.
 
 ## Run it
 

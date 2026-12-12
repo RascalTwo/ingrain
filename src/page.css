@@ -130,6 +130,98 @@ button[aria-pressed="true"] {
   }
 }
 
+/* ─── the AI judge's view: the approved design (front/back with linked highlights), in the page's dark theme ─── */
+:root {
+  --j-right: #3fb950;
+  --j-right-bg: #12361e;
+  --j-wrong: #f85149;
+  --j-wrong-bg: #3c1618;
+  --j-partial: #d29922;
+  --j-partial-bg: #3a2c0b;
+}
+.judged {
+  text-align: left;
+  margin-top: 0.75rem;
+}
+.judge-face {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 8px 0;
+}
+.judge-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
+}
+.judge-text {
+  line-height: 2;
+}
+.judge-text mark {
+  color: inherit;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 5px;
+  box-decoration-break: clone;
+}
+.judge-text mark.hit,
+.judge-text mark.right {
+  background: var(--j-right-bg);
+  color: var(--j-right);
+}
+.judge-text mark.partial {
+  background: var(--j-partial-bg);
+  color: var(--j-partial);
+}
+.judge-text mark.missed {
+  color: var(--j-wrong);
+  text-decoration: underline dashed;
+  text-underline-offset: 4px;
+}
+.judge-text mark.wrong {
+  background: var(--j-wrong-bg);
+  color: var(--j-wrong);
+  text-decoration: line-through;
+}
+.num {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  margin: 0 2px 0 3px;
+  vertical-align: middle;
+  background: currentColor;
+}
+.num b {
+  color: #0d1117;
+  line-height: 1;
+}
+.num.hit,
+.num.right {
+  color: var(--j-right);
+}
+.num.partial {
+  color: var(--j-partial);
+}
+.num.missed,
+.num.wrong {
+  color: var(--j-wrong);
+}
+.judge-points {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+}
+.judge-points li {
+  margin: 3px 0;
+}
 .form {
   display: grid;
   gap: 0.5rem;
@@ -140,7 +232,8 @@ button[aria-pressed="true"] {
   display: grid;
   gap: 0.2rem;
 }
-.form input:not([type="checkbox"]) {
+.form input:not([type="checkbox"]),
+.form textarea {
   font: inherit;
   max-width: 20rem;
   padding: 0.35rem 0.5rem;
