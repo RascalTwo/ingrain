@@ -23,6 +23,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix tools/typedoc
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npm run check
       - uses: actions/upload-artifact@v4

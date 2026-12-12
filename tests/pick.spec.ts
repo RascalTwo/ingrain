@@ -1,5 +1,5 @@
 // Ingrain pick cards: a name is shown and the learner picks the face out of four. The silent failures: a wrong
-// option that is filtered out of the deck, a pick graded against the wrong face, a spoken number that commits early.
+// option that is filtered out of the deck, a pick graded against the wrong face.
 import { test, expect } from "@playwright/test";
 import {
   open,
@@ -9,12 +9,9 @@ import {
   verdict,
   suggested,
   revealed,
-  hear,
-  micOn,
   loadDeckFile,
   type DrillPage,
 } from "./helpers.ts";
-import { must } from "../src/must.ts";
 
 test.describe("picking a face out of four", () => {
   // Each photo is a 1×1 GIF whose fragment names its note, so a test can tell the options apart.
@@ -54,11 +51,10 @@ test.describe("picking a face out of four", () => {
   const idOf = (src: string | null) => src?.split("#")[1];
   const offered = (page: DrillPage) =>
     page.locator(".choice img").evaluateAll((imgs) => imgs.map((i) => i.getAttribute("src")));
-  const withFaces = async (pw: Parameters<typeof open>[0], voice = false) => {
+  const withFaces = async (pw: Parameters<typeof open>[0]) => {
     const p = await open(pw);
     await ready(p);
     await loadDeckFile(p, FACES, "faces.json");
-    if (voice) await micOn(p);
     await expect(p.locator(".choice")).toHaveCount(4);
     return p;
   };
@@ -112,49 +108,6 @@ test.describe("picking a face out of four", () => {
     expect(await verdict(page)).toEqual({ text: "✗ that was Grace Hopper", kind: "wrong" });
     expect(idOf(await page.locator(".choice.wrong img").getAttribute("src"))).toBe("grace");
     expect(idOf(await page.locator(".choice.right img").getAttribute("src"))).toBe("ada");
-    expect(await suggested(page)).toBe("Again");
-  });
-
-  test("should pick the option the learner says by number, with no commit phrase", async ({
-    page: pw,
-  }) => {
-    const page = await withFaces(pw, true);
-
-    const words = ["one", "two", "three", "four"];
-    await hear(page, `number ${must(words[(await optionOf(page, "ada")) - 1])}`);
-    await revealed(page);
-
-    expect(await verdict(page)).toEqual({ text: "✓ correct", kind: "right" });
-    expect(await text(page, "#hint")).toBe("Now say Again, Hard, Good or Easy.");
-  });
-
-  test("should not pick an option from a number word inside a sentence", async ({ page: pw }) => {
-    const page = await withFaces(pw, true);
-
-    // "for" sounds like four, "to" like two: inside a sentence they are not a pick
-    await hear(page, "she works for John Deere and came to the office");
-    await page.waitForTimeout(300);
-    await expect(page.locator("#back")).toHaveClass(/hidden/u);
-    await expect(page.locator(".choice.right, .choice.wrong")).toHaveCount(0);
-  });
-
-  test("should wait for the learner to finish speaking, and give up on request", async ({
-    page: pw,
-  }) => {
-    const page = await withFaces(pw, true);
-
-    // still saying "two"
-    await hear(page, "two", false);
-    await expect(page.locator("#back")).toHaveClass(/hidden/u);
-    expect(await text(page, "#hint")).toBe(
-      "Say one to four, left to right. Stuck? Say I don't know.",
-    );
-    await hear(page, "I don't know");
-    await revealed(page);
-
-    // nothing was picked, no verdict is shown, and Again is suggested
-    expect(await verdict(page)).toEqual({ text: "", kind: "" });
-    await expect(page.locator(".choice.right, .choice.wrong")).toHaveCount(0);
     expect(await suggested(page)).toBe("Again");
   });
 });

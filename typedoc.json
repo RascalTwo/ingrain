@@ -1,0 +1,10 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src/core/index.ts", "src/element/index.ts"],
+  "tsconfig": "tsconfig.build.json",
+  "out": "site/docs/api",
+  "name": "@rascaltwo/ingrain",
+  "readme": "none",
+  "excludePrivate": true,
+  "gitRevision": "main"
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ingrain as a library: a minimal host</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 48rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        background: #0d1117;
+        color: #e6edf3;
+      }
+      /* the element's theme is custom properties: one rule re-skins it */
+      ingrain-drill {
+        --ingrain-accent: #f0b429;
+      }
+      a {
+        color: #58a6ff;
+      }
+      .sub {
+        color: #b7c0ca;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>A minimal Ingrain host</h1>
+    <p class="sub">
+      This page uses <code>@rascaltwo/ingrain</code> the way any site would: it gives
+      <code>&lt;ingrain-drill&gt;</code> a deck and a schedule with a goal, and saves the review log
+      to this browser on every <code>change</code>. <a href="../api/">API reference</a> ·
+      <a href="/">the Ingrain app</a>
+    </p>
+    <p id="goal"></p>
+    <ingrain-drill></ingrain-drill>
+    <h2>Scheduled</h2>
+    <ul id="scheduled" aria-label="Scheduled"></ul>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>

@@ -45,6 +45,23 @@ const DeckSummary = z.object({
 
 const auth = { security: [{ bearer: [] }] };
 
+// A deck's settings: its goal and FSRS's own settings, the shapes the page's DeckSettings guard accepts.
+const Share = z.number().gt(0).lt(1);
+const DeckSettings = z.object({
+  goal: z.object({ retention: Share, by: z.number().int().positive() }).optional(),
+  fsrs: z
+    .object({
+      request_retention: Share.optional(),
+      maximum_interval: z.number().int().min(1).max(36_500).optional(),
+      enable_fuzz: z.boolean().optional(),
+      learning_steps: z
+        .array(z.string().regex(/^\d+[mhd]$/u))
+        .max(20)
+        .optional(),
+    })
+    .optional(),
+});
+
 // ─── the AI judge's shapes ───
 const Text = z.string().min(1).max(20_000);
 const JudgeSettings = z.object({
@@ -139,6 +156,35 @@ const routes = {
       404: {
         description: "No such deck of yours",
         content: { "application/json": { schema: Err } },
+      },
+    },
+  }),
+  getDeckSettings: createRoute({
+    method: "get",
+    path: "/api/decks/{deckId}/settings",
+    ...auth,
+    request: { params: z.object({ deckId: Id }) },
+    responses: {
+      200: {
+        description: "This deck's goal and FSRS settings, or null when none are saved",
+        content: {
+          "application/json": { schema: z.object({ settings: DeckSettings.nullable() }) },
+        },
+      },
+    },
+  }),
+  putDeckSettings: createRoute({
+    method: "put",
+    path: "/api/decks/{deckId}/settings",
+    ...auth,
+    request: {
+      params: z.object({ deckId: Id }),
+      body: { content: { "application/json": { schema: DeckSettings } } },
+    },
+    responses: {
+      200: {
+        description: "Saved",
+        content: { "application/json": { schema: z.object({ settings: DeckSettings }) } },
       },
     },
   }),
@@ -291,6 +337,11 @@ export function migrate(db: DatabaseSync): void {
       user TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL,
       PRIMARY KEY (user, id)
     ) WITHOUT ROWID;
+    -- One row per deck the account has settings for (a goal, FSRS settings), whether or not the deck is saved.
+    CREATE TABLE IF NOT EXISTS deck_settings (
+      user TEXT NOT NULL, deck TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL,
+      PRIMARY KEY (user, deck)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS judge_settings (
       user TEXT PRIMARY KEY, url TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
       extra TEXT NOT NULL DEFAULT '', key_sealed TEXT, claude_sealed TEXT
@@ -362,6 +413,11 @@ export function createApp({
   const readDeck = db.prepare("SELECT body FROM decks WHERE user = ? AND id = ?");
   const saveDeck = db.prepare(
     "INSERT INTO decks (user, id, name, body, updated) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user, id) DO UPDATE SET name = excluded.name, body = excluded.body, updated = excluded.updated",
+  );
+
+  const readDeckSettings = db.prepare("SELECT body FROM deck_settings WHERE user = ? AND deck = ?");
+  const writeDeckSettings = db.prepare(
+    "INSERT INTO deck_settings (user, deck, body, updated) VALUES (?, ?, ?, ?) ON CONFLICT (user, deck) DO UPDATE SET body = excluded.body, updated = excluded.updated",
   );
 
   const readSettings = db.prepare("SELECT * FROM judge_settings WHERE user = ?");
@@ -548,6 +604,25 @@ export function createApp({
         | undefined;
       if (!row) return c.json({ error: "no such deck" }, 404);
       return c.json(JSON.parse(row.body) as z.infer<typeof DeckBody>, 200);
+    })
+    .openapi(routes.getDeckSettings, (c) => {
+      const row = readDeckSettings.get(c.get("user"), c.req.valid("param").deckId) as
+        | { body: string }
+        | undefined;
+      return c.json(
+        { settings: row ? (JSON.parse(row.body) as z.infer<typeof DeckSettings>) : null },
+        200,
+      );
+    })
+    .openapi(routes.putDeckSettings, (c) => {
+      const settings = c.req.valid("json");
+      writeDeckSettings.run(
+        c.get("user"),
+        c.req.valid("param").deckId,
+        JSON.stringify(settings),
+        Date.now(),
+      );
+      return c.json({ settings }, 200);
     })
     .openapi(routes.putDeck, (c) => {
       const { deckId } = c.req.valid("param");

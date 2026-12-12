@@ -1,0 +1,9 @@
+{
+  "name": "ingrain-typedoc",
+  "private": true,
+  "description": "TypeDoc for the library, with the TypeScript it supports (the repo is on TypeScript 7, which TypeDoc 0.28 can't load).",
+  "devDependencies": {
+    "typedoc": "0.28.20",
+    "typescript": "6.0.3"
+  }
+}

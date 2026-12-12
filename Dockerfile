@@ -3,13 +3,15 @@ FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
+COPY tools/typedoc/package.json tools/typedoc/package-lock.json tools/typedoc/
+RUN npm ci --prefix tools/typedoc
 COPY . .
-RUN npm run build && npm prune --omit=dev
+RUN npm run site && npm prune --omit=dev
 
 FROM node:24-slim
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
+COPY --from=build /app/site ./site
 COPY --from=build /app/package.json ./
 COPY --from=build /app/server ./server
 ARG GIT_SHA=dev

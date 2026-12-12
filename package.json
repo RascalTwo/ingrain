@@ -1,18 +1,43 @@
 {
-  "name": "ingrain",
+  "name": "@rascaltwo/ingrain",
+  "version": "0.1.0",
   "private": true,
+  "description": "Spaced repetition (FSRS) as a library: a storage-free core and an <ingrain-drill> web component; and the Ingrain app built on them.",
+  "repository": "github:RascalTwo/ingrain",
+  "files": [
+    "dist",
+    "src/core",
+    "src/element",
+    "!src/**/*.test.ts"
+  ],
   "type": "module",
+  "sideEffects": [
+    "./dist/element/index.js",
+    "./src/element/index.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    },
+    "./element": {
+      "types": "./dist/element/index.d.ts",
+      "default": "./dist/element/index.js"
+    }
+  },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "oxlint --report-unused-disable-directives src server tests",
     "format": "oxfmt --list-different .",
     "test:e2e": "playwright test",
-    "check": "npm run format && npm run lint && npm run typecheck && npm run test:unit && npm run build && npm run test:e2e",
+    "check": "npm run format && npm run lint && npm run typecheck && npm run test:unit && npm run site && npm run test:e2e",
     "start": "node server/main.ts",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "compile": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "docs": "tools/typedoc/node_modules/.bin/typedoc",
+    "site": "vite build && npm run docs"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

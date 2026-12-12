@@ -153,6 +153,7 @@ describe("API document", () => {
       "/api/decks",
       "/api/decks/{deckId}",
       "/api/decks/{deckId}/reviews",
+      "/api/decks/{deckId}/settings",
       "/api/judge",
       "/api/judge/phrases",
       "/api/judge/settings",
@@ -160,5 +161,45 @@ describe("API document", () => {
       "/api/judge/{id}/rating",
       "/health",
     ]);
+  });
+});
+
+describe("deck settings", () => {
+  const put = (app: App, user: string, deck: string, body: unknown) =>
+    app.request(`/api/decks/${deck}/settings`, as(user, body, "PUT"));
+  const get = async (app: App, user: string, deck: string) =>
+    (await app.request(`/api/decks/${deck}/settings`, as(user))).json();
+
+  it("keeps a goal and FSRS settings per account and deck, saved deck or not", async () => {
+    const app = fresh();
+    const settings = {
+      goal: { retention: 0.95, by: 1_800_000_000_000 },
+      fsrs: {
+        request_retention: 0.88,
+        maximum_interval: 90,
+        enable_fuzz: false,
+        learning_steps: ["1m", "1h"],
+      },
+    };
+    expect(await get(app, "ann", "people")).toEqual({ settings: null });
+    expect((await put(app, "ann", "people", settings)).status).toBe(200);
+    expect(await get(app, "ann", "people")).toEqual({ settings });
+    // another account, and another deck, see nothing of it
+    expect(await get(app, "bob", "people")).toEqual({ settings: null });
+    expect(await get(app, "ann", "other")).toEqual({ settings: null });
+    // a later save replaces it whole
+    await put(app, "ann", "people", {});
+    expect(await get(app, "ann", "people")).toEqual({ settings: {} });
+  });
+
+  it("refuses settings FSRS couldn't use", async () => {
+    const app = fresh();
+    for (const bad of [
+      { goal: { retention: 95, by: 1 } },
+      { goal: { retention: 0.9 } },
+      { fsrs: { maximum_interval: 0 } },
+      { fsrs: { learning_steps: ["soon"] } },
+    ])
+      expect((await put(app, "ann", "people", bad)).status, JSON.stringify(bad)).toBe(400);
   });
 });

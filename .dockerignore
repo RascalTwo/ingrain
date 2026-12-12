@@ -1,5 +1,6 @@
-node_modules
+**/node_modules
 dist
+site
 data
 test-results
 playwright-report

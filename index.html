@@ -6,7 +6,7 @@
     <title>Ingrain — spaced repetition in a tab</title>
     <meta
       name="description"
-      content="Spaced repetition in a browser tab: answer out loud or by typing; FSRS decides when you next see each card."
+      content="Spaced repetition in a browser tab: type the answer; FSRS decides when you next see each card."
     />
     <link rel="stylesheet" href="./src/kit.css" />
     <link rel="stylesheet" href="./src/page.css" />
@@ -15,10 +15,10 @@
     <div class="viz-header">
       <h1>Ingrain</h1>
       <div class="sub">
-        Spaced repetition in a tab. Answer out loud or by typing; the scheduler (FSRS, the same
-        algorithm Anki uses) decides when you next see each card. Signed out, your progress stays in
-        this browser; <strong>sign in</strong> to keep your progress and decks on your account, on
-        every device. Press <em>Demo deck</em> to see the format, or load your own JSON.
+        Spaced repetition in a tab. Type the answer; the scheduler (FSRS, the same algorithm Anki
+        uses) decides when you next see each card. Signed out, your progress stays in this browser;
+        <strong>sign in</strong> to keep your progress and decks on your account, on every device.
+        Press <em>Demo deck</em> to see the format, or load your own JSON.
       </div>
     </div>
 
@@ -28,13 +28,6 @@
         <label class="sub">or load your own <input type="file" id="file" accept=".json" /></label>
       </div>
       <div class="row">
-        <button
-          id="mic"
-          aria-pressed="false"
-          title="Answer out loud instead of typing. Chrome will ask for the microphone once."
-        >
-          🎙 Answer by voice
-        </button>
         <button
           id="signin"
           hidden
@@ -54,7 +47,6 @@
 
     <div id="status" class="sub"></div>
     <div id="gaps" class="sub"></div>
-    <div id="says" class="sub"></div>
     <div id="sync" class="sub"></div>
     <div id="merge" class="row sub" hidden></div>
     <div id="library" class="row sub" hidden>
@@ -64,53 +56,49 @@
         Save this deck to my account
       </button>
     </div>
-    <details id="judgeBox" hidden>
-      <summary>AI judge</summary>
+    <details id="goalBox">
+      <summary id="goalSummary">Goal</summary>
       <div class="sub">
-        Judges a sentence-long answer point by point and suggests the rating. It tries your own
-        OpenAI-compatible endpoint first, then Claude on your token, then the plain matcher. Tokens
-        are stored encrypted and never shown again.
+        Retain this much of the deck by a date and time: until then the scheduler aims for that
+        retention and schedules nothing past it. FSRS's own settings, below it, apply the rest of
+        the time. Signed in, both follow your account.
       </div>
-      <div class="judge-form">
-        <label>Endpoint URL <input id="jUrl" placeholder="http://my-pc:11435/v1" /></label>
-        <label>Model <input id="jModel" placeholder="gemma4:12b-it-q4_K_M" /></label>
-        <label>Endpoint key <input id="jKey" type="password" autocomplete="off" /></label>
+      <div class="form">
         <label
-          >Extra request fields (JSON)
-          <textarea id="jExtra" rows="2" placeholder='{"reasoning_effort": "none"}'></textarea>
+          >Retain (%) <input id="gRetention" type="number" min="1" max="99" placeholder="e.g. 95"
+        /></label>
+        <label>By <input id="gBy" type="datetime-local" /></label>
+        <label
+          >FSRS requested retention (%)
+          <input id="fRetention" type="number" min="1" max="99" placeholder="default 90" />
         </label>
         <label
-          >Claude token (from <code>claude setup-token</code>)
-          <input id="jClaude" type="password" autocomplete="off" />
+          >FSRS maximum interval (days)
+          <input id="fMax" type="number" min="1" placeholder="default 36500" />
         </label>
+        <label>FSRS learning steps <input id="fSteps" placeholder="default 1m 10m" /></label>
+        <label class="check"
+          ><input id="fFuzz" type="checkbox" checked /> FSRS fuzz (spread reviews out a
+          little)</label
+        >
       </div>
       <div class="row">
-        <button id="jSave">Save</button>
-        <button id="jTest" title="Judge a sample answer with each step, and time it">Test</button>
-        <button id="jForget" title="Remove the saved endpoint key and Claude token">
-          Forget tokens
-        </button>
-        <span id="jSays" class="sub" role="status"></span>
+        <button id="gSave">Save</button>
+        <button id="gClear" title="Remove the goal and FSRS settings for this deck">Clear</button>
+        <span id="gSays" class="sub" role="status"></span>
       </div>
     </details>
     <div id="recents" class="sub"></div>
 
-    <div class="card" id="card">
-      <div id="front"></div>
-      <div id="back" class="hidden"></div>
-      <div id="verdict" class="verdict"></div>
-      <div id="judged" class="judged" aria-live="polite"></div>
-      <input
-        id="answer"
-        placeholder="Your answer (Enter to reveal)"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-      />
-      <div class="hint" id="hint"></div>
-      <div class="heard" id="heard"></div>
-      <div class="row" id="rating"></div>
-    </div>
+    <ingrain-drill>
+      <div slot="done">
+        <div class="prompt">Nothing due 🎉</div>
+        <div class="sub">
+          Every card in this deck is seen and none is due yet. Come back when one is, or open
+          another deck.
+        </div>
+      </div>
+    </ingrain-drill>
 
     <details open>
       <summary>How well do you know this deck?</summary>

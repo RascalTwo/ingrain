@@ -1,0 +1,66 @@
+{
+  "id": "demo",
+  "name": "Demo — the deck format itself",
+  "templates": [
+    {
+      "id": "q-a",
+      "name": "Question → Answer",
+      "front": "<div class=\"prompt\">{{q}}</div>",
+      "back": "<div class=\"answer\">{{a}}</div><div class=\"hooks\">{{why}}</div>",
+      "answerField": "a",
+      "requires": ["q", "a"]
+    }
+  ],
+  "notes": [
+    {
+      "id": "d1",
+      "weight": 5,
+      "tags": ["demo"],
+      "fields": {
+        "q": "What holds the data in this format?",
+        "a": "Structured fields",
+        "why": "Not a rendered blob — fields are what make cards generatable."
+      }
+    },
+    {
+      "id": "d2",
+      "weight": 4,
+      "tags": ["demo"],
+      "fields": {
+        "q": "What is a card, exactly?",
+        "a": "A note times a template",
+        "why": "One note can emit many cards; each keeps its own schedule."
+      }
+    },
+    {
+      "id": "d3",
+      "weight": 3,
+      "tags": ["demo"],
+      "fields": {
+        "q": "Where does my progress live?",
+        "a": "This browser",
+        "why": "An append-only log in localStorage. Export it — browsers evict storage."
+      }
+    },
+    {
+      "id": "d4",
+      "weight": 2,
+      "tags": ["demo"],
+      "fields": {
+        "q": "Which scheduler decides the intervals?",
+        "a": "FSRS",
+        "why": "The same algorithm Anki ships. Two numbers per card: stability and difficulty."
+      }
+    },
+    {
+      "id": "d5",
+      "weight": 1,
+      "tags": ["demo"],
+      "fields": {
+        "q": "How is a spoken answer graded?",
+        "a": "Nearest match",
+        "why": "Ranked against every answer in the deck, so a near-miss name loses to the real one."
+      }
+    }
+  ]
+}

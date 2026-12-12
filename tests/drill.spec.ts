@@ -1,7 +1,7 @@
-// Ingrain: spaced repetition in a tab. What a learner does: answer a card (typed or spoken), grade it, come
+// Ingrain: spaced repetition in a tab. What a learner does: answer a card, grade it, come
 // back later; bring their own deck; let their history follow them between devices. The silent failures: an answer
 // judged right that is another card's, a review that is not saved or is counted twice, a card served out of
-// order, a voice command that grades the next card, and history that does not sync and says it did.
+// order, and history that does not sync and says it did.
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import {
@@ -12,21 +12,15 @@ import {
   status,
   verdict,
   ratings,
-  suggested,
-  revealed,
   answer,
   giveUp,
   grade,
   savedLog,
   synced,
   buckets,
-  hear,
-  micOn,
-  heard,
   loadDeckFile,
   jsonFile,
   PEOPLE,
-  recognitionEvent,
   daysAgo,
   deferred,
   AGAIN,
@@ -37,7 +31,7 @@ import {
   type Options,
   TOKEN,
 } from "./helpers.ts";
-import { must } from "../src/must.ts";
+import { must } from "../src/core/must.ts";
 
 const Q = [
   "What holds the data in this format?",
@@ -56,8 +50,6 @@ const onDemo = async (page: Page) => {
   await page.locator("#demoBtn").click();
   await expect(page.locator("#status")).toContainText(/^5 cards/u);
 };
-const pressed = (page: Page, sel: string, on: boolean) =>
-  expect(page.locator(sel)).toHaveAttribute("aria-pressed", String(on));
 const clickBucket = (page: Page, name: string) =>
   page.locator("#buckets > button", { hasText: name }).click();
 
@@ -426,352 +418,6 @@ test.describe("bringing a deck", () => {
   });
 });
 
-test.describe("speaking to the assistant", () => {
-  const model = {
-    availability: "available" as const,
-    plans: {
-      "skip the alumni": { intent: "filter", tags: ["alumni"], mode: "except" },
-      "only the iowa folks": { intent: "filter", tags: ["loc:iowa"], mode: "only" },
-      "show everyone": { intent: "filter", tags: [] },
-      "how many have i done": { intent: "stats" },
-      "what year did the titanic sink": { intent: "unknown" },
-      "only the martians": { intent: "filter", tags: ["martians"], mode: "only" },
-    },
-  };
-  /** The people deck and the microphone on. */
-  const withPeople = async (pw: Page) => {
-    const page = await open(pw, { model });
-    await ready(page);
-    await loadDeckFile(page, PEOPLE);
-    await micOn(page);
-    return page;
-  };
-  const says = (page: Page, want: string) =>
-    expect(page.locator("#says")).toHaveText(want, { timeout: 10_000 });
-
-  test("should narrow the deck to what the learner asks for, and widen it again", async ({
-    page: pw,
-  }) => {
-    const page = await withPeople(pw);
-
-    await hear(page, "ingrain skip the alumni");
-
-    // the alumni are hidden: two cards, and the assistant says what it did
-    await says(page, "Hiding alumni — 2 cards.");
-    expect(await status(page)).toMatch(/^2 cards/u);
-
-    await hear(page, "ingrain only the Iowa folks");
-
-    // only Iowa's card is left, and the alumnus in Iowa who has no card is now reported as a gap
-    await says(page, "Showing only loc:iowa — 1 card.");
-    expect(await status(page)).toMatch(/^1 card/u);
-    expect(await text(page, "#gaps")).toContain("Nobody Special");
-
-    await hear(page, "ingrain show everyone");
-
-    // the whole deck is back
-    await says(page, "Studying the whole deck — 3 cards.");
-    expect(await status(page)).toMatch(/^3 cards/u);
-  });
-
-  test("should report progress when asked", async ({ page: pw }) => {
-    const page = await withPeople(pw);
-
-    await hear(page, "ingrain how many have I done");
-
-    await says(page, "0 of 3 cards seen, 0 new today.");
-  });
-
-  test("should say it did not catch a command, and not act, on an off-hand remark", async ({
-    page: pw,
-  }) => {
-    const page = await withPeople(pw);
-    const before = await prompt(page);
-
-    await hear(page, "ingrain what year did the Titanic sink");
-
-    // the assistant says so, and the card and the log are untouched
-    await says(page, "Didn't catch a command in that.");
-    expect(await prompt(page)).toBe(before);
-    expect(await savedLog(page, "people")).toEqual([]);
-  });
-
-  test("should wait for the learner to finish speaking before acting on a command", async ({
-    page: pw,
-  }) => {
-    const page = await withPeople(pw);
-
-    // the learner is still speaking (a partial result)
-    await hear(page, "ingrain skip the alumni", false);
-
-    // what was heard is shown, and the deck is unchanged
-    expect(await heard(page)).toBe("“ingrain skip the alumni”");
-    expect(await status(page)).toMatch(/^3 cards/u);
-    expect(await text(page, "#says")).toBe("");
-  });
-
-  test("should say it could not read a reply the model got wrong", async ({ page: pw }) => {
-    // the people deck and a model that answers with a tag the deck does not have
-    const page = await withPeople(pw);
-
-    await hear(page, "ingrain only the martians");
-
-    // the assistant says it could not read that, and the deck is unchanged
-    await says(page, "Could not read that: Error");
-    expect(await status(page)).toMatch(/^3 cards/u);
-  });
-
-  test("should say why there is no assistant when the browser has no model, or the device cannot run it", async ({
-    page: pw,
-    browser,
-  }) => {
-    // a browser with no built-in model, and the microphone on
-    const none = await started(pw);
-    await micOn(none);
-
-    await hear(none, "ingrain show everyone");
-
-    await says(none, "This browser has no built-in model — Chrome 148+ does.");
-
-    // a browser whose model is unavailable on this device, and the microphone on
-    const context = await browser.newContext();
-    try {
-      const unavailable = await started(await context.newPage(), {
-        model: { availability: "unavailable" },
-      });
-      await micOn(unavailable);
-
-      await hear(unavailable, "ingrain show everyone");
-
-      await says(unavailable, "Chrome's built-in model is unavailable on this device.");
-    } finally {
-      await context.close();
-    }
-  });
-});
-
-test.describe("answering by voice", () => {
-  test("should take the answer only when the learner locks it in, then grade by voice, and not carry the words onto the next card", async ({
-    page: pw,
-  }) => {
-    const page = await started(pw);
-    await micOn(page);
-    expect(await text(page, "#hint")).toContain("Say the answer, then lock it in.");
-
-    // the learner says the answer but does not lock it in
-    await hear(page, "structured fields");
-
-    // what was heard is shown, and the card is still face down
-    expect(await heard(page)).toBe("“structured fields”");
-    await expect(page.locator("#back")).toHaveClass(/hidden/u);
-
-    await hear(page, "lock it in");
-
-    // it is judged, and the hint says to grade by voice
-    await revealed(page);
-    expect(await verdict(page)).toEqual({ text: "✓ correct", kind: "right" });
-    expect(await text(page, "#hint")).toContain("Now say Again, Hard, Good or Easy.");
-
-    await hear(page, "good");
-
-    // the card was graded Good, and the next card is face down with no verdict: the words did not bleed onto it
-    await expect(page.locator("#front .prompt")).not.toHaveText(must(Q[0]));
-    expect((await savedLog(page)).map(([, , r]) => r)).toEqual([GOOD]);
-    await expect(page.locator("#back")).toHaveClass(/hidden/u);
-    expect(await verdict(page)).toEqual({ text: "", kind: "" });
-  });
-
-  test('should give up on a spoken "I don\'t know", showing the answer and suggesting Again', async ({
-    page: pw,
-  }) => {
-    const page = await started(pw);
-    await micOn(page);
-
-    await hear(page, "I don't know");
-
-    // the answer is shown with no verdict, and Again is suggested
-    await revealed(page);
-    expect(await verdict(page)).toEqual({ text: "", kind: "" });
-    expect(await suggested(page)).toBe("Again");
-  });
-
-  test("should not give up, or grade, on words that only appear inside a sentence", async ({
-    page: pw,
-  }) => {
-    const page = await started(pw);
-    await micOn(page);
-
-    // a learner thinking aloud: "I don't know" and "pass" inside an answer are not giving up
-    await hear(page, "I don't know maybe it's the fields I pass in");
-    await page.waitForTimeout(300);
-    await expect(page.locator("#back")).toHaveClass(/hidden/u);
-
-    await hear(page, "structured fields lock it in");
-    await revealed(page);
-
-    // "good" inside a sentence is not a grade; said on its own it is
-    await hear(page, "good I knew that one");
-    await page.waitForTimeout(300);
-    expect(await savedLog(page)).toEqual([]);
-    await hear(page, "good");
-    await expect.poll(async () => (await savedLog(page)).map(([, , r]) => r)).toEqual([GOOD]);
-  });
-
-  test("should judge a spoken wrong answer wrong", async ({ page: pw }) => {
-    const page = await started(pw);
-    await micOn(page);
-
-    await hear(page, "this browser lock it in");
-
-    // it is wrong, quoting what they said without the commit phrase
-    await revealed(page);
-    expect(await verdict(page)).toEqual({ text: "✗ you said “this browser”", kind: "wrong" });
-  });
-
-  test("should say the microphone is blocked, and turn it off, when the browser refuses it", async ({
-    page: pw,
-  }) => {
-    const page = await started(pw);
-    await micOn(page);
-
-    await recognitionEvent(page, "error", { error: "not-allowed" });
-
-    // the learner is told how to fix it, and the button offers voice again
-    await expect(page.locator("#heard")).toHaveText(
-      "Microphone blocked — allow it in the address bar, then click again.",
-    );
-    expect(await text(page, "#mic")).toBe("🎙 Answer by voice");
-    await pressed(page, "#mic", false);
-  });
-
-  test("should ignore a routine silence timeout and keep listening", async ({ page: pw }) => {
-    const page = await started(pw);
-    await micOn(page);
-
-    await recognitionEvent(page, "error", { error: "no-speech" });
-
-    // nothing is said, and the microphone is still on
-    expect(await heard(page)).toBe("");
-    await pressed(page, "#mic", true);
-  });
-
-  test("should say what went wrong for any other microphone error", async ({ page: pw }) => {
-    const page = await started(pw);
-    await micOn(page);
-
-    await recognitionEvent(page, "error", { error: "network" });
-
-    // the learner is told which, and the microphone is off
-    await expect(page.locator("#heard")).toHaveText("Microphone error: network");
-    await pressed(page, "#mic", false);
-  });
-
-  test("should start listening again when Chrome ends a session after a stretch of silence", async ({
-    page: pw,
-  }) => {
-    // the microphone on, having heard audio
-    const page = await started(pw);
-    await micOn(page);
-    await page.waitForFunction(() => window.__srStarts === 1);
-
-    await recognitionEvent(page, "end");
-
-    // the same recogniser is started again, and the microphone stays on
-    await page.waitForFunction(() => window.__srStarts === 2, undefined, { timeout: 10_000 });
-    expect(await page.evaluate(() => window.__srBuilt)).toBe(1);
-    await pressed(page, "#mic", true);
-  });
-
-  test("should fetch on-device English the first time, then listen on the device", async ({
-    page: pw,
-  }) => {
-    // a Chrome that can recognise English on-device but hasn't downloaded the pack yet
-    const page = await started(pw, { onDevice: "downloadable" });
-
-    await micOn(page);
-
-    // it installed the pack and is listening locally, with no error
-    await expect.poll(() => page.evaluate(() => window.__sr?.listening)).toBe(true);
-    expect(await page.evaluate(() => window.__sr?.processLocally)).toBe(true);
-    await expect(page.locator("#heard")).not.toContainText("error");
-  });
-
-  test("should listen through Chrome's online recognition, and say so, where on-device English can't be had", async ({
-    page: pw,
-  }) => {
-    const page = await started(pw, { onDevice: "unavailable" });
-
-    await micOn(page);
-
-    await expect.poll(() => page.evaluate(() => window.__sr?.listening)).toBe(true);
-    expect(await page.evaluate(() => window.__sr?.processLocally)).toBe(false);
-    await expect(page.locator("#heard")).toHaveText(
-      "On-device speech isn't available in this browser, so Chrome's online recognition is listening.",
-    );
-  });
-
-  test("should stop listening when the microphone button is pressed again", async ({
-    page: pw,
-  }) => {
-    const page = await started(pw);
-    await micOn(page);
-
-    await page.locator("#mic").click();
-
-    // it is off, the session was stopped, and the hint is the typing one
-    expect(await text(page, "#mic")).toBe("🎙 Answer by voice");
-    expect(await page.evaluate(() => window.__srAborts)).toBe(1);
-    expect(await text(page, "#hint")).toContain("Type it and press Enter");
-  });
-
-  test("should say there is no speech recognition in a browser without it", async ({
-    page: pw,
-  }) => {
-    // a browser with no Web Speech API
-    const page = await started(pw, { noSpeech: true });
-
-    await page.locator("#mic").click();
-
-    // they are told, and the button stays off
-    await expect(page.locator("#heard")).toHaveText(
-      "This browser has no Web Speech API — Chrome does.",
-    );
-    await pressed(page, "#mic", false);
-  });
-
-  test("should give up on a microphone that keeps dying before it opens", async ({ page: pw }) => {
-    // a microphone that opens but never hears (its sessions end at once)
-    const page = await started(pw, { noAudio: true });
-    await micOn(page);
-
-    // its session ends four times in a row before any audio (all within the half second the page allows a session to open in)
-    await page.evaluate(() => {
-      Date.now = () => 0; // pin the clock: a loaded machine must not make "within half a second" untrue
-      for (let i = 0; i < 4; i++) window.__sr?.dispatchEvent(new Event("end"));
-    });
-
-    // the page stops restarting it and says to type instead
-    await expect(page.locator("#heard")).toHaveText(
-      "Speech recognition keeps stopping before the mic opens. Type your answer instead.",
-    );
-    await pressed(page, "#mic", false);
-  });
-
-  test("should say the microphone hears nothing when audio never arrives", async ({ page: pw }) => {
-    test.setTimeout(40_000);
-    // a microphone that opens but never hears
-    const page = await started(pw, { noAudio: true });
-
-    await micOn(page);
-
-    // after a few seconds the page says to check the input device
-    await expect(page.locator("#heard")).toHaveText(
-      "Mic is open but hearing nothing — check your input device, or just type.",
-      { timeout: 25_000 },
-    );
-  });
-});
-
 test.describe("syncing history", () => {
   test("should send the deck's reviews to the account with the learner's token, and say it synced", async ({
     page: pw,
@@ -1076,5 +722,118 @@ test.describe("backing up progress", () => {
     // each review is in the history once, oldest first, and the status counts two cards seen
     expect(await savedLog(page)).toEqual([theirs, mine]);
     expect(await status(page)).toMatch(/^5 cards · 2 seen/u);
+  });
+});
+
+test.describe("the goal", () => {
+  const DAY = 86_400_000;
+  /** A time as the datetime-local box takes it, in the browser's time zone (the test's). */
+  const local = (ms: number) =>
+    new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  const inDays = (d: number) => {
+    const t = new Date(Date.now() + d * DAY);
+    t.setHours(9, 0, 0, 0);
+    return t.getTime();
+  };
+  const setGoal = async (page: DrillPage, retention: string, by: number | null) => {
+    await page.locator("#goalBox summary").click();
+    await page.locator("#gRetention").fill(retention);
+    if (by !== null) await page.locator("#gBy").fill(local(by));
+  };
+  const savedSettings = async (page: DrillPage) =>
+    JSON.parse(
+      await page.evaluate(() => localStorage.getItem("ingrain:demo:settings") ?? "null"),
+    ) as unknown;
+
+  test("should save a goal and FSRS settings for the deck, on the account too, and count down to it", async ({
+    page: pw,
+  }) => {
+    const page = await started(pw);
+    const by = inDays(10);
+
+    await setGoal(page, "95", by);
+    await page.locator("#fFuzz").uncheck();
+    await page.locator("#fSteps").fill("1m 1h");
+    await page.locator("#gSave").click();
+
+    await expect(page.locator("#gSays")).toHaveText("saved");
+    await expect(page.locator("#goalSummary")).toContainText(/^Goal: 95% by .+ \(10 days left\)$/u);
+    const want = {
+      goal: { retention: 0.95, by },
+      fsrs: { enable_fuzz: false, learning_steps: ["1m", "1h"] },
+    };
+    expect(page.server.settings["demo"]).toEqual(want);
+    expect(await savedSettings(page)).toEqual(want);
+  });
+
+  test("should schedule nothing past the goal", async ({ page: pw }) => {
+    // GIVEN a goal two days away
+    const page = await started(pw);
+    await setGoal(page, "95", inDays(2));
+    await page.locator("#gSave").click();
+    await expect(page.locator("#gSays")).toHaveText("saved");
+
+    // WHEN the first card is answered right and graded Easy, which FSRS would otherwise put weeks out
+    await answer(page, "Structured fields");
+    await grade(page, "Easy");
+
+    // THEN it is due within the week, before the goal
+    expect(await buckets(page)).toMatchObject({ "1–7 days": 1, "1–4 weeks": 0 });
+  });
+
+  test("should take the account's goal over this browser's, and keep it in the browser", async ({
+    page: pw,
+  }) => {
+    const by = inDays(30);
+    const page = await started(pw, { settings: { demo: { goal: { retention: 0.9, by } } } });
+
+    await expect(page.locator("#goalSummary")).toContainText(/^Goal: 90% by .+ \(30 days left\)$/u);
+    await expect.poll(() => savedSettings(page)).toEqual({ goal: { retention: 0.9, by } });
+  });
+
+  test("should keep a signed-out learner's goal in the browser only", async ({ page: pw }) => {
+    const page = await started(pw, { account: "out" });
+
+    await setGoal(page, "80", inDays(5));
+    await page.locator("#gSave").click();
+
+    await expect(page.locator("#gSays")).toHaveText("saved in this browser");
+    expect(page.server.settings).toEqual({});
+    await page.reload();
+    await ready(page);
+    await expect(page.locator("#goalSummary")).toContainText("Goal: 80% by");
+  });
+
+  test("should refuse a goal it can't use, and save nothing", async ({ page: pw }) => {
+    const page = await started(pw);
+
+    await setGoal(page, "120", inDays(5));
+    await page.locator("#gSave").click();
+    await expect(page.locator("#gSays")).toHaveText(
+      "The goal's retention is a percentage between 1 and 99.",
+    );
+    await page.locator("#gRetention").fill("90");
+    await page.locator("#gBy").fill("");
+    await page.locator("#gSave").click();
+    await expect(page.locator("#gSays")).toHaveText("The goal needs a date and time.");
+
+    expect(page.server.settings).toEqual({});
+    await expect(page.locator("#goalSummary")).toHaveText("Goal");
+  });
+
+  test("should clear the deck's goal and settings", async ({ page: pw }) => {
+    const page = await started(pw, {
+      settings: {
+        demo: { goal: { retention: 0.9, by: inDays(3) }, fsrs: { maximum_interval: 7 } },
+      },
+    });
+    await expect(page.locator("#goalSummary")).toContainText("Goal: 90%");
+
+    await page.locator("#goalBox summary").click();
+    await page.locator("#gClear").click();
+
+    await expect(page.locator("#gSays")).toHaveText("cleared");
+    await expect(page.locator("#goalSummary")).toHaveText("Goal");
+    expect(page.server.settings["demo"]).toEqual({});
   });
 });

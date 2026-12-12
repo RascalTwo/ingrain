@@ -5,6 +5,7 @@ Read `README.md` for layout and commands, and `docs/adr/` before changing hostin
 - Tests find things by role or the page's ids; the browser tests never touch the network (see `tests/helpers.ts`).
 - Server rows are keyed by the token's `sub`; never take a user id from a request.
 - Storage keys start with `ingrain:`.
+- `src/core/` and `src/element/` are the library (`@rascaltwo/ingrain`): no storage in either, and after changing them run `npm run compile` and commit `dist/` (a test fails until you do).
 
 ## Terms
 
@@ -17,4 +18,8 @@ Read `README.md` for layout and commands, and `docs/adr/` before changing hostin
 - **AI judge**: the server's fallback chain (your endpoint, then Claude Haiku, then none) that judges a sentence-long answer point by point; the page keeps the matcher's suggestion when it can't.
 - **key phrases**: the back's key ideas as exact phrases of it, pulled fresh when a card is shown; the judge rates the answer against each.
 - **judgement**: the judge's verdict per key phrase (hit, partial, missed) plus wrong and hedged; the suggested rating comes from a fixed rule over it.
-- **wake word**: "ingrain" (or a known mishearing of it) anywhere in what is said; the words after it are a command for the assistant, not an answer.
+- **item**: anything the scheduler schedules, keyed by `id`: a card, or a skill a host serves questions for.
+- **schedule**: the core's `Schedule`, one learner's review log for one deck replayed through FSRS; it fires `change` and never stores anything.
+- **host**: a page that embeds the library and keeps the log (the Ingrain app is one); the library leaves storage to it.
+- **goal**: "retain this share by this time" on a deck; until then FSRS is asked for that retention and nothing is due after it.
+- **deck settings**: a deck's goal and FSRS settings, kept in the browser and, signed in, on the account per deck.

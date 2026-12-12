@@ -20,7 +20,7 @@ const env = z
     DATA_DIR: z.string().default("data"),
     PORT: z.coerce.number().int().default(8080),
     GIT_SHA: z.string().default("dev"),
-    STATIC_DIR: z.string().default("dist"),
+    STATIC_DIR: z.string().default("site"),
     // The AI judge: off unless JUDGE_KEY is set (32 bytes, base64; it encrypts saved tokens).
     JUDGE_KEY: z
       .base64()

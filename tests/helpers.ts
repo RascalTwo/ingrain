@@ -1,21 +1,17 @@
 // Shared by the Ingrain tests. `open()` takes Playwright's page and adds stand-ins for everything the page reaches
-// outside itself for, so no test touches the network, the microphone or the real sync server:
+// outside itself for, so no test touches the network or the real sync server:
 //
 //   the server   Ingrain's own API: a WORKING FAKE that keeps each deck's review log as a union of events, as the
 //                real one does ("an event is keyed by its own content"), plus the account's decks and /config.json
 //   sign-in      a session already in the browser (a signed-in learner) unless the test says otherwise; Cognito's
 //                login page and token endpoint at https://login.test, for the test that signs in
-//   speech       Chrome's SpeechRecognition: a fake whose `hear()` delivers results the way a continuous session
-//                does, cumulatively (see `hear`)
-//   the model    Chrome's built-in LanguageModel: a fake that answers a spoken command from a table the test gives it,
-//                and refuses a tag outside the schema's enum, as the real one is constrained to
 //   clipboard    an in-memory one (a headless browser has no system clipboard to grant)
 //
 //   const page = await open(pw, { log: [["d3::q-a", daysAgo(30), 3]] });   // the demo deck, one card reviewed 30 days ago
 //   await page.locator("#answer").pressSequentially("This browser"); await page.keyboard.press("Enter");
 
 import { expect, test, type Page } from "@playwright/test";
-import { must } from "../src/must.ts";
+import { must } from "../src/core/must.ts";
 
 export const deferred = (): { promise: Promise<void>; release: () => void } => {
   let release!: () => void;
@@ -40,63 +36,13 @@ export interface Server {
   posts: { deckId: string; events: LogEvent[]; auth: string }[];
   /** the form bodies sent to Cognito's token endpoint */
   tokenRequests: URLSearchParams[];
-  /** what the page sent to the AI judge, by route ("phrases", "judge", "settings", "rating") */
-  judge: { route: string; body: unknown }[];
-}
-/** The AI judge as the fake server plays it. */
-export interface FakeJudge {
-  settings?: Partial<{
-    allowed: boolean;
-    url: string;
-    model: string;
-    extra: string;
-    hasKey: boolean;
-    hasClaude: boolean;
-  }>;
-  phrases?: string[];
-  /** null: no step could judge */
-  judgement?: unknown;
-  step?: string;
+  /** each deck's settings (its goal and FSRS settings), as the account holds them */
+  settings: Record<string, unknown>;
 }
 export const LOGIN = "https://login.test";
 export const TOKEN = "token-ann";
-/** What the assistant's model answers to a spoken command. */
-export interface Plan {
-  intent: string;
-  tags?: string[];
-  mode?: string;
-}
-export interface Model {
-  availability: "available" | "downloadable" | "unavailable" | "absent";
-  plans: Record<string, Plan>;
-}
 
-// What the fakes below leave on the page's window, for the tests to read and drive from inside `page.evaluate`.
-/** A speech session as the fake presents it: an EventTarget, as Chrome's is, that the tests dispatch results and errors on. */
-interface FakeRecognition extends EventTarget {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  processLocally: boolean;
-  listening: boolean;
-  start(): void;
-  abort(): void;
-}
-/** One utterance's alternatives, as continuous recognition lists them. */
-type Utterance = { transcript: string }[] & { isFinal: boolean };
-declare global {
-  interface Window {
-    __sr?: FakeRecognition;
-    __srBuilt?: number;
-    __srStarts?: number;
-    __srAborts?: number;
-    __heard: Utterance[];
-    __prompts: string[];
-    __plans: Record<string, Plan>;
-  }
-}
-
-export type DrillPage = Page & { server: Server; model: Model; errors: string[] };
+export type DrillPage = Page & { server: Server; errors: string[] };
 
 export interface Options {
   /** the review log the browser already holds for the demo deck */
@@ -108,16 +54,9 @@ export interface Options {
   account?: "in" | "out" | "none";
   /** the learner hasn't yet been asked whether the demo deck's reviews in this browser join the account */
   ask?: boolean;
-  /** Chrome has no speech recognition */
-  noSpeech?: boolean;
-  /** a speech session that opens but never hears anything (wrong input device) */
-  noAudio?: boolean;
-  /** Chrome's on-device English: installed, downloadable (installs when asked), or unavailable. Omitted: a Chrome without the on-device API */
-  onDevice?: "available" | "downloadable" | "unavailable";
-  model?: Partial<Model>;
+  /** what the account already holds as each deck's settings (goal, FSRS settings) */
+  settings?: Record<string, unknown>;
   hash?: string;
-  /** The AI judge; omitted: off for this account, as for anyone not on the server's list */
-  judge?: FakeJudge;
 }
 
 const isPost = (v: unknown): v is { events: LogEvent[] } =>
@@ -134,19 +73,9 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
     gate: null,
     posts: [],
     tokenRequests: [],
-    judge: [],
-  };
-  const settings = {
-    allowed: !!o.judge,
-    url: "",
-    model: "",
-    extra: "",
-    hasKey: false,
-    hasClaude: false,
-    ...o.judge?.settings,
+    settings: { ...o.settings },
   };
   const account = o.account ?? "in";
-  const model: Model = { availability: "absent", plans: {}, ...o.model };
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const base = new URL(must(test.info().project.use.baseURL, "baseURL"));
@@ -196,46 +125,7 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
       );
       return;
     }
-    const judge = /^\/api\/judge(?:\/(settings|phrases|test)|\/(\d+)\/rating)?$/u.exec(
-      url.pathname,
-    );
-    if (judge) {
-      const body: unknown = JSON.parse(req.postData() ?? "null");
-      const name = judge[1] ?? (judge[2] ? "rating" : "judge");
-      if (name === "settings" && req.method() === "GET") {
-        await route.fulfill(json(200, settings));
-        return;
-      }
-      server.judge.push({ route: name, body });
-      if (!o.judge) await route.fulfill(json(403, { error: "not enabled" }));
-      else if (name === "settings") {
-        const b = body as Record<string, unknown>;
-        Object.assign(settings, {
-          ...(typeof b["url"] === "string" ? { url: b["url"] } : {}),
-          ...(typeof b["model"] === "string" ? { model: b["model"] } : {}),
-          ...(typeof b["extra"] === "string" ? { extra: b["extra"] } : {}),
-          ...("key" in b ? { hasKey: !!b["key"] } : {}),
-          ...("claude" in b ? { hasClaude: !!b["claude"] } : {}),
-        });
-        await route.fulfill(json(200, settings));
-      } else if (name === "phrases")
-        await route.fulfill(json(200, { phrases: o.judge.phrases ?? [], step: "endpoint" }));
-      else if (name === "judge")
-        await route.fulfill(
-          json(200, {
-            judgement: o.judge.judgement ?? null,
-            step: o.judge.step ?? "endpoint",
-            id: o.judge.judgement ? 7 : null,
-          }),
-        );
-      else if (name === "rating") await route.fulfill({ status: 204 });
-      else
-        await route.fulfill(
-          json(200, { endpoint: { ok: true, ms: 1600, detail: "judged it Easy" }, claude: null }),
-        );
-      return;
-    }
-    const api = /^\/api\/decks(?:\/([^/]+))?(\/reviews)?$/u.exec(url.pathname);
+    const api = /^\/api\/decks(?:\/([^/]+))?(\/reviews|\/settings)?$/u.exec(url.pathname);
     if (api) {
       await server.gate;
       if (server.down) {
@@ -249,7 +139,10 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
       }
       const deckId = api[1] === undefined ? undefined : decodeURIComponent(api[1]);
       const body: unknown = JSON.parse(req.postData() ?? "null");
-      if (deckId && api[2]) {
+      if (deckId && api[2] === "/settings") {
+        if (req.method() === "PUT") server.settings[deckId] = body;
+        await route.fulfill(json(200, { settings: server.settings[deckId] ?? null }));
+      } else if (deckId && api[2]) {
         if (!isPost(body)) {
           await route.fulfill(json(400, { error: "bad request" }));
           return;
@@ -318,99 +211,8 @@ export async function open(page: Page, o: Options = {}): Promise<DrillPage> {
       },
     });
   }, o.log ?? null);
-  await page.addInitScript(
-    ({ noSpeech, noAudio, onDevice }) => {
-      // a speech session that reports results cumulatively, like continuous recognition
-      window.__heard = [];
-      // Chrome ships the real one under both names, and the page prefers the unprefixed: replace or remove both
-      Reflect.deleteProperty(window, "SpeechRecognition");
-      Reflect.deleteProperty(window, "webkitSpeechRecognition");
-      if (!noSpeech) {
-        class Fake extends EventTarget implements FakeRecognition {
-          public continuous = false;
-          public interimResults = false;
-          public lang = "";
-          public listening = false;
-          public processLocally = false;
-          public static installed = onDevice === undefined || onDevice === "available";
-          public constructor() {
-            super();
-            window.__sr = this;
-            window.__srBuilt = (window.__srBuilt ?? 0) + 1;
-          }
-          public start(): void {
-            // as Chrome does: on-device recognition without the language pack refuses to start
-            if (this.processLocally && !Fake.installed) {
-              setTimeout(() => {
-                this.dispatchEvent(
-                  Object.assign(new Event("error"), { error: "language-not-supported" }),
-                );
-              }, 0);
-              return;
-            }
-            this.listening = true;
-            window.__srStarts = (window.__srStarts ?? 0) + 1;
-            if (!noAudio)
-              setTimeout(() => {
-                this.dispatchEvent(new Event("audiostart"));
-              }, 0);
-          }
-          public abort(): void {
-            this.listening = false;
-            window.__srAborts = (window.__srAborts ?? 0) + 1;
-          }
-        }
-        if (onDevice) {
-          Reflect.set(Fake, "available", async () => (Fake.installed ? "available" : onDevice));
-          Reflect.set(Fake, "install", async () => {
-            Fake.installed = onDevice !== "unavailable";
-            return Fake.installed;
-          });
-        }
-        Reflect.set(window, "SpeechRecognition", Fake);
-        Reflect.set(window, "webkitSpeechRecognition", Fake);
-      }
-    },
-    { noSpeech: !!o.noSpeech, noAudio: !!o.noAudio, onDevice: o.onDevice },
-  );
-  await page.addInitScript((m) => {
-    window.__prompts = [];
-    window.__plans = m.plans;
-    // Chrome ships the real Prompt API; the test decides what the page sees
-    Reflect.deleteProperty(window, "LanguageModel");
-    if (m.availability === "absent") return;
-    Reflect.set(window, "LanguageModel", {
-      availability: async () => m.availability,
-      create: async (opts: {
-        monitor?: (m: {
-          addEventListener: (type: string, cb: (e: { loaded: number }) => void) => void;
-        }) => void;
-      }) => {
-        for (const pct of [0.5, 1])
-          opts.monitor?.({
-            addEventListener: (_: string, cb: (e: { loaded: number }) => void) => {
-              cb({ loaded: pct });
-            },
-          });
-        return {
-          prompt: async (
-            input: string,
-            po: { responseConstraint: { properties: { tags: { items: { enum: string[] } } } } },
-          ) => {
-            window.__prompts.push(input);
-            const plan = window.__plans[input.toLowerCase()] ?? { intent: "unknown" };
-            const allowed = po.responseConstraint.properties.tags.items.enum;
-            for (const t of plan.tags ?? [])
-              if (!allowed.includes(t)) throw new Error(`tag "${t}" is outside the schema's enum`);
-            return JSON.stringify(plan);
-          },
-        };
-      },
-    });
-  }, model);
-
   await page.goto(new URL(o.hash ? `/#${o.hash}` : "/", base).href);
-  return Object.assign(page, { server, model, errors });
+  return Object.assign(page, { server, errors });
 }
 
 // ---- driving the page --------------------------------------------------------------------------------
@@ -487,40 +289,6 @@ export const buckets = (page: Page): Promise<Record<string, number>> =>
       ),
     );
 
-// ---- speech and the model ----------------------------------------------------------------------------
-
-/** The user speaks. Continuous recognition hands the page every result of the session so far, so each call adds one. */
-export const hear = async (page: Page, said: string, isFinal = true): Promise<void> => {
-  await page.evaluate(
-    ({ s, f }) => {
-      window.__heard.push(Object.assign([{ transcript: s }], { isFinal: f }));
-      window.__sr?.dispatchEvent(
-        Object.assign(new Event("result"), { results: [...window.__heard] }),
-      );
-    },
-    { s: said, f: isFinal },
-  );
-};
-/** Chrome reports to the page: `type` is the speech session's event ("error", "end"), `props` what it carries. */
-export const recognitionEvent = async (
-  page: Page,
-  type: string,
-  props: object = {},
-): Promise<void> => {
-  await page.evaluate(
-    ({ t, p }) => {
-      window.__sr?.dispatchEvent(Object.assign(new Event(t), p));
-    },
-    { t: type, p: props },
-  );
-};
-export async function micOn(page: Page): Promise<void> {
-  await page.locator("#mic").click();
-  await expect(page.locator("#mic")).toHaveAttribute("aria-pressed", "true");
-  await page.waitForFunction(() => !!window.__sr);
-}
-export const heard = (page: Page): Promise<string> => text(page, "#heard");
-
 // ---- decks -------------------------------------------------------------------------------------------
 
 export interface DeckFile {
@@ -546,7 +314,7 @@ export async function loadDeckFile(
   await expect(page.locator("#recents")).toContainText(deck.name);
 }
 
-/** A deck of people: a name-to-photo-less template, tags for the assistant, one note that lacks the field the template requires. */
+/** A deck of people: a name-to-photo-less template, tags, one note that lacks the field the template requires. */
 export const PEOPLE: DeckFile = {
   id: "people",
   name: "People",
